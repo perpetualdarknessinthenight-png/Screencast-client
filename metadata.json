@@ -1,0 +1,6 @@
+{
+  "name": "ScreenCast Studio Client",
+  "description": "Cliente de escritorio y web de baja latencia para Android ScreenCast en Kotlin con control táctil remoto, grabación de pantalla, gestión de dispositivos y métricas en tiempo real.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
