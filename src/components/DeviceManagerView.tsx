@@ -165,7 +165,7 @@ export const DeviceManagerView: React.FC<DeviceManagerViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Mode & Action Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5">
         <div>
           <h1 className="text-xl font-semibold text-slate-50">
             Gestión de dispositivos y red local
@@ -253,7 +253,7 @@ export const DeviceManagerView: React.FC<DeviceManagerViewProps> = ({
       </div>
 
       {/* Device Table */}
-      <div className="bg-[#0E1525] border border-slate-800/90 rounded-2xl overflow-hidden">
+      <div className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl overflow-hidden">
         {filteredDevices.length === 0 ? (
           <div className="p-10 text-center space-y-3">
             <Network className="w-8 h-8 text-slate-500 mx-auto" />

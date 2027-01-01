@@ -128,31 +128,31 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
   };
 
   return (
-    <aside className="flex flex-col gap-4 bg-[#0E1525] border border-slate-800/90 rounded-2xl p-4">
+    <aside className="flex flex-col gap-4 bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-4 shadow-[0_0_24px_rgba(34,211,238,0.05)]">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-slate-100">Control remoto interactivo</h2>
-          <p className="text-xs text-slate-400">
+          <h2 className="text-sm font-semibold text-white">Control remoto interactivo</h2>
+          <p className="text-xs text-cyan-300/75 font-mono">
             Sensibilidad {sensitivity.toFixed(1)}x · TCP 45454
           </p>
         </div>
         <button
           type="button"
           onClick={() => setCursor({ x: 0.5, y: 0.5 })}
-          className="px-2.5 py-1 text-xs font-medium text-slate-300 hover:text-white border border-slate-700/80 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="px-2.5 py-1 text-xs font-medium text-cyan-200 hover:text-white border border-cyan-500/30 hover:border-cyan-400/60 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           Centrar
         </button>
       </div>
 
       {/* Mode Switch: Trackpad | D-Pad TV */}
-      <div className="grid grid-cols-2 gap-1 p-1 bg-[#090E1A] border border-slate-800/80 rounded-xl">
+      <div className="grid grid-cols-2 gap-1 p-1 bg-[#04070F] border border-cyan-500/15 rounded-xl">
         <button
           type="button"
           onClick={() => setMode('trackpad')}
-          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
             mode === 'trackpad'
-              ? 'bg-[#162742] text-sky-300 border border-sky-500/30'
+              ? 'bg-cyan-400/15 text-cyan-300 border border-cyan-400/45 shadow-[0_0_12px_rgba(34,211,238,0.18)]'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
@@ -162,9 +162,9 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
         <button
           type="button"
           onClick={() => setMode('dpad')}
-          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
             mode === 'dpad'
-              ? 'bg-[#162742] text-sky-300 border border-sky-500/30'
+              ? 'bg-cyan-400/15 text-cyan-300 border border-cyan-400/45 shadow-[0_0_12px_rgba(34,211,238,0.18)]'
               : 'text-slate-400 hover:text-slate-200'
           }`}
         >
@@ -193,37 +193,37 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
                   timestamp: Date.now(),
                 });
               }}
-              className="relative flex-1 h-56 rounded-xl bg-[#090F1D] border border-slate-800 overflow-hidden cursor-crosshair touch-none select-none"
+              className="relative flex-1 h-56 rounded-xl bg-[#040812] border border-cyan-500/25 overflow-hidden cursor-crosshair touch-none select-none"
               style={{
                 backgroundImage:
-                  'linear-gradient(to right, rgba(56,189,248,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(56,189,248,0.06) 1px, transparent 1px)',
+                  'linear-gradient(to right, rgba(34,211,238,0.09) 1px, transparent 1px), linear-gradient(to bottom, rgba(34,211,238,0.09) 1px, transparent 1px)',
                 backgroundSize: '36px 36px',
               }}
             >
               {/* Coordinate Readout */}
               <div
                 data-testid="trackpad-coords"
-                className="absolute top-2.5 left-2.5 px-2 py-1 rounded-md bg-[#0D1628]/90 border border-slate-800 text-[11px] font-mono tabular-nums text-sky-300"
+                className="absolute top-2.5 left-2.5 px-2 py-1 rounded-md bg-[#070D1D]/90 border border-cyan-500/30 text-[11px] font-mono tabular-nums text-cyan-300"
               >
                 X {cursor.x.toFixed(2)} · Y {cursor.y.toFixed(2)}
               </div>
 
               {/* Crosshair Lines */}
               <div
-                className="absolute top-0 bottom-0 w-px bg-sky-400/20 pointer-events-none"
+                className="absolute top-0 bottom-0 w-px bg-cyan-400/35 pointer-events-none"
                 style={{ left: `${cursor.x * 100}%` }}
               />
               <div
-                className="absolute left-0 right-0 h-px bg-sky-400/20 pointer-events-none"
+                className="absolute left-0 right-0 h-px bg-cyan-400/35 pointer-events-none"
                 style={{ top: `${cursor.y * 100}%` }}
               />
 
               {/* Pointer Puck */}
               <div
-                className="absolute w-7 h-7 -ml-3.5 -mt-3.5 rounded-full bg-sky-400/20 border border-sky-400/50 flex items-center justify-center pointer-events-none"
+                className="absolute w-7 h-7 -ml-3.5 -mt-3.5 rounded-full bg-cyan-400/25 border border-cyan-300/70 shadow-[0_0_16px_rgba(34,211,238,0.6)] flex items-center justify-center pointer-events-none"
                 style={{ left: `${cursor.x * 100}%`, top: `${cursor.y * 100}%` }}
               >
-                <div className="w-2.5 h-2.5 rounded-full bg-sky-400" />
+                <div className="w-2.5 h-2.5 rounded-full bg-cyan-300" />
               </div>
 
               <div className="absolute bottom-2.5 left-2.5 right-2.5 text-[11px] text-slate-500 pointer-events-none">
@@ -232,7 +232,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
             </div>
 
             {/* Vertical Scroll Strip */}
-            <div className="w-11 flex flex-col items-center justify-between py-2 rounded-xl bg-[#090F1D] border border-slate-800">
+            <div className="w-11 flex flex-col items-center justify-between py-2 rounded-xl bg-[#040812] border border-cyan-500/20">
               <button
                 type="button"
                 aria-label="Desplazar arriba"
@@ -263,7 +263,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
                 onSendPacket({ type: 'TOUCH', action: 'DOWN', x: cursor.x, y: cursor.y, timestamp: Date.now() });
                 onSendPacket({ type: 'TOUCH', action: 'UP', x: cursor.x, y: cursor.y, timestamp: Date.now() + 25 });
               }}
-              className="py-2.5 px-3 rounded-xl bg-[#111A2E] hover:bg-[#17233D] border border-slate-800 text-xs font-medium text-sky-300 transition-colors cursor-pointer"
+              className="py-2.5 px-3 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/25 hover:border-cyan-400/50 text-xs font-medium text-cyan-300 transition-colors cursor-pointer"
             >
               Clic izq.
             </button>
@@ -278,7 +278,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
                   timestamp: Date.now(),
                 })
               }
-              className="py-2.5 px-3 rounded-xl bg-[#111A2E] hover:bg-[#17233D] border border-slate-800 text-xs font-medium text-sky-300 transition-colors cursor-pointer"
+              className="py-2.5 px-3 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/25 hover:border-cyan-400/50 text-xs font-medium text-cyan-300 transition-colors cursor-pointer"
             >
               Clic der.
             </button>
@@ -293,7 +293,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
               type="button"
               aria-label="D-Pad Arriba"
               onClick={() => sendDPad('UP')}
-              className="h-12 rounded-xl bg-[#111A2E] hover:bg-[#182644] border border-slate-800 flex items-center justify-center text-slate-200 cursor-pointer"
+              className="h-12 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/25 flex items-center justify-center text-cyan-200 cursor-pointer"
             >
               <ChevronUp className="w-5 h-5" />
             </button>
@@ -303,14 +303,14 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
               type="button"
               aria-label="D-Pad Izquierda"
               onClick={() => sendDPad('LEFT')}
-              className="h-12 rounded-xl bg-[#111A2E] hover:bg-[#182644] border border-slate-800 flex items-center justify-center text-slate-200 cursor-pointer"
+              className="h-12 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/25 flex items-center justify-center text-cyan-200 cursor-pointer"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
             <button
               type="button"
               onClick={() => sendDPad('CENTER')}
-              className="h-12 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs cursor-pointer"
+              className="h-12 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-semibold text-xs neon-glow-btn cursor-pointer"
             >
               OK
             </button>
@@ -318,7 +318,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
               type="button"
               aria-label="D-Pad Derecha"
               onClick={() => sendDPad('RIGHT')}
-              className="h-12 rounded-xl bg-[#111A2E] hover:bg-[#182644] border border-slate-800 flex items-center justify-center text-slate-200 cursor-pointer"
+              className="h-12 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/25 flex items-center justify-center text-cyan-200 cursor-pointer"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
@@ -328,7 +328,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
               type="button"
               aria-label="D-Pad Abajo"
               onClick={() => sendDPad('DOWN')}
-              className="h-12 rounded-xl bg-[#111A2E] hover:bg-[#182644] border border-slate-800 flex items-center justify-center text-slate-200 cursor-pointer"
+              className="h-12 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/25 flex items-center justify-center text-cyan-200 cursor-pointer"
             >
               <ChevronDown className="w-5 h-5" />
             </button>
@@ -339,7 +339,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
             <button
               type="button"
               onClick={() => sendNav('VOL_DOWN')}
-              className="flex items-center justify-center gap-1 py-2 rounded-lg bg-[#111A2E] hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 cursor-pointer"
+              className="flex items-center justify-center gap-1 py-2 rounded-lg bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/20 text-xs text-slate-300 cursor-pointer"
             >
               <Volume1 className="w-3.5 h-3.5" />
               <span>Vol-</span>
@@ -347,7 +347,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
             <button
               type="button"
               onClick={() => sendDPad('PLAY_PAUSE')}
-              className="flex items-center justify-center gap-1 py-2 rounded-lg bg-[#111A2E] hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 cursor-pointer"
+              className="flex items-center justify-center gap-1 py-2 rounded-lg bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/20 text-xs text-slate-300 cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
               <span>Play</span>
@@ -355,7 +355,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
             <button
               type="button"
               onClick={() => sendNav('VOL_UP')}
-              className="flex items-center justify-center gap-1 py-2 rounded-lg bg-[#111A2E] hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 cursor-pointer"
+              className="flex items-center justify-center gap-1 py-2 rounded-lg bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/20 text-xs text-slate-300 cursor-pointer"
             >
               <Volume2 className="w-3.5 h-3.5" />
               <span>Vol+</span>
@@ -363,7 +363,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
             <button
               type="button"
               onClick={() => sendNav('POWER')}
-              className="flex items-center justify-center gap-1 py-2 rounded-lg bg-[#111A2E] hover:bg-rose-950/60 border border-slate-800 text-xs text-rose-300 cursor-pointer"
+              className="flex items-center justify-center gap-1 py-2 rounded-lg bg-[#0B1224] hover:bg-rose-950/60 border border-rose-500/25 text-xs text-rose-300 cursor-pointer"
             >
               <Power className="w-3.5 h-3.5" />
               <span>Reposo</span>
@@ -377,7 +377,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
         <button
           type="button"
           onClick={() => sendNav('BACK')}
-          className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-[#111A2E] hover:bg-[#17233D] border border-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+          className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/20 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Atrás</span>
@@ -385,7 +385,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
         <button
           type="button"
           onClick={() => sendNav('HOME')}
-          className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-[#111A2E] hover:bg-[#17233D] border border-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+          className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/20 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
         >
           <Home className="w-3.5 h-3.5" />
           <span>Inicio</span>
@@ -393,7 +393,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
         <button
           type="button"
           onClick={() => sendNav('MENU')}
-          className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-[#111A2E] hover:bg-[#17233D] border border-slate-800 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
+          className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/20 text-xs font-medium text-slate-200 transition-colors cursor-pointer"
         >
           <LayoutGrid className="w-3.5 h-3.5" />
           <span>Menú</span>
@@ -401,9 +401,9 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
       </div>
 
       {/* Remote Keyboard */}
-      <div className="pt-2 border-t border-slate-800/80 space-y-2.5">
+      <div className="pt-2 border-t border-cyan-500/15 space-y-2.5">
         <div className="flex items-center gap-2 text-xs font-medium text-slate-200">
-          <Keyboard className="w-3.5 h-3.5 text-sky-400" />
+          <Keyboard className="w-3.5 h-3.5 text-cyan-400" />
           <span>Teclado remoto</span>
         </div>
 
@@ -414,12 +414,12 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
             onChange={(e) => setTextInput(e.target.value)}
             placeholder="Escribe texto para enviar..."
             aria-label="Texto para enviar al dispositivo"
-            className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#090E1A] border border-slate-800 focus:border-sky-500 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500"
+            className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-[#04070F] border border-cyan-500/25 focus:border-cyan-400 focus:outline-none text-xs text-slate-100 placeholder:text-slate-500"
           />
           <button
             type="submit"
             aria-label="Enviar texto al dispositivo"
-            className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 transition-colors shrink-0 cursor-pointer"
+            className="px-3.5 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 neon-glow-btn transition-all shrink-0 cursor-pointer"
           >
             <Send className="w-4 h-4" />
           </button>
@@ -429,7 +429,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
           <button
             type="button"
             onClick={() => sendQuickKey('BACKSPACE')}
-            className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#111A2E] hover:bg-slate-800 border border-slate-800 text-xs text-sky-300 cursor-pointer"
+            className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/20 text-xs text-cyan-300 cursor-pointer"
           >
             <Delete className="w-3.5 h-3.5" />
             <span>Borrar</span>
@@ -437,7 +437,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
           <button
             type="button"
             onClick={() => sendQuickKey('ENTER')}
-            className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#111A2E] hover:bg-slate-800 border border-slate-800 text-xs text-sky-300 cursor-pointer"
+            className="flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/20 text-xs text-cyan-300 cursor-pointer"
           >
             <span>Enter</span>
           </button>
@@ -449,7 +449,7 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
               key={k}
               type="button"
               onClick={() => sendQuickKey(k.toUpperCase())}
-              className="px-2.5 py-1.5 rounded-lg bg-[#090E1A] hover:bg-[#17233D] border border-slate-800 text-[11px] font-mono text-slate-300 transition-colors cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-[#04070F] hover:bg-[#0E1830] border border-cyan-500/20 text-[11px] font-mono text-cyan-200/80 transition-colors cursor-pointer"
             >
               {k}
             </button>

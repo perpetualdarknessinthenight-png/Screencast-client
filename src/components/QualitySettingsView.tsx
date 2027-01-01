@@ -72,7 +72,7 @@ export const QualitySettingsView: React.FC<QualitySettingsViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5">
+      <div className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5">
         <h1 className="text-xl font-semibold text-slate-50">
           Calidad de video, audio y control
         </h1>
@@ -113,7 +113,7 @@ export const QualitySettingsView: React.FC<QualitySettingsViewProps> = ({
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Video Pipeline Settings */}
-        <section className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5 space-y-5">
+        <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
               <Cpu className="w-4 h-4 text-sky-400" />
@@ -258,7 +258,7 @@ export const QualitySettingsView: React.FC<QualitySettingsViewProps> = ({
         </section>
 
         {/* Audio & Remote Control Settings (Matching Screenshots 2 & 4) */}
-        <section className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5 space-y-5">
+        <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-5">
           <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
             <Volume2 className="w-4 h-4 text-sky-400" />
             <span>Audio, sincronización y control remoto</span>

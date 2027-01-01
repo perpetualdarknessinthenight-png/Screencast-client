@@ -163,16 +163,16 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
       if (extUrl && loadedExternalImg.complete && loadedExternalImg.naturalWidth > 0) {
         ctx.drawImage(loadedExternalImg, 0, 0, targetW, targetH);
       } else {
-        // Render interactive HyperOS / Android Loopback screen
+        // Render interactive HyperOS / Android Loopback screen (Neon Obsidian)
         const bgGrad = ctx.createLinearGradient(0, 0, 0, targetH);
-        bgGrad.addColorStop(0, '#0B1324');
-        bgGrad.addColorStop(0.55, '#09101E');
-        bgGrad.addColorStop(1, '#060A14');
+        bgGrad.addColorStop(0, '#060C1A');
+        bgGrad.addColorStop(0.55, '#040812');
+        bgGrad.addColorStop(1, '#02040A');
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, targetW, targetH);
 
-        // Subtle wallpaper grid
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.045)';
+        // Subtle neon wallpaper grid
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.065)';
         ctx.lineWidth = 1;
         for (let gx = 0; gx < targetW; gx += 32) {
           ctx.beginPath();
@@ -477,17 +477,17 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
 
   return (
     <section
-      className={`flex flex-col bg-[#0E1525] border border-slate-800/90 rounded-2xl overflow-hidden ${
+      className={`flex flex-col bg-[#080D1A] border border-cyan-500/20 rounded-2xl overflow-hidden shadow-[0_0_28px_rgba(34,211,238,0.06)] ${
         expanded ? 'lg:col-span-12' : ''
       }`}
     >
       {/* Viewport toolbar */}
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-2.5 border-b border-slate-800/80 bg-[#0B111E]">
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-4 py-2.5 border-b border-cyan-500/15 bg-[#050914]">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <span
             className={`w-2 h-2 rounded-full shrink-0 ${
               connectionStatus === 'connected'
-                ? 'bg-emerald-400'
+                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
                 : connectionStatus === 'connecting'
                   ? 'bg-amber-400'
                   : 'bg-slate-600'
@@ -497,7 +497,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
             <h2 className="text-sm font-semibold text-slate-100 truncate">
               {device ? device.name : 'Sin dispositivo activo'}
             </h2>
-            <p className="text-[11px] text-slate-400 font-mono tabular-nums truncate">
+            <p className="text-[11px] text-cyan-300/75 font-mono tabular-nums truncate">
               {connectionModeLabel} · {videoConfig.resolution} · {fpsReal || videoConfig.fps} fps ·{' '}
               {rttMs > 0 ? `${rttMs} ms` : '--'}
             </p>
@@ -509,7 +509,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
             <button
               type="button"
               onClick={onStopRecording}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-medium shadow-[0_0_14px_rgba(244,63,94,0.4)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Square className="w-3.5 h-3.5 fill-current" />
               <span>Detener ({formatTimer(recordingSeconds)})</span>
@@ -519,7 +519,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
               type="button"
               onClick={onStartRecording}
               disabled={connectionStatus !== 'connected'}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 disabled:opacity-40 text-slate-950 text-xs font-semibold neon-glow-btn transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Video className="w-3.5 h-3.5" />
               <span>Grabar pantalla</span>
@@ -532,7 +532,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
             disabled={connectionStatus !== 'connected'}
             aria-label="Tomar captura de pantalla"
             title="Tomar captura PNG"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900/70 hover:bg-slate-800 disabled:opacity-40 text-slate-200 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-cyan-500/25 bg-[#0B1224] hover:border-cyan-400/50 disabled:opacity-40 text-cyan-200 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Camera className="w-3.5 h-3.5" />
             <span className="hidden xl:inline">Captura</span>
@@ -543,7 +543,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
             onClick={() => setLandscape((v) => !v)}
             aria-label="Rotar orientación de pantalla"
             title="Rotar pantalla"
-            className="p-2 rounded-lg border border-slate-700 bg-slate-900/70 hover:bg-slate-800 text-slate-200 transition-colors cursor-pointer"
+            className="p-2 rounded-lg border border-cyan-500/25 bg-[#0B1224] hover:border-cyan-400/50 text-cyan-200 transition-colors cursor-pointer"
           >
             <RotateCw className="w-3.5 h-3.5" />
           </button>
@@ -553,9 +553,9 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
             onClick={onToggleAudio}
             aria-label={audioEnabled ? 'Silenciar audio remoto' : 'Activar audio remoto'}
             title={audioEnabled ? 'Audio activo' : 'Audio silenciado'}
-            className="p-2 rounded-lg border border-slate-700 bg-slate-900/70 hover:bg-slate-800 text-slate-200 transition-colors cursor-pointer"
+            className="p-2 rounded-lg border border-cyan-500/25 bg-[#0B1224] hover:border-cyan-400/50 text-cyan-200 transition-colors cursor-pointer"
           >
-            {audioEnabled ? <Volume2 className="w-3.5 h-3.5 text-sky-400" /> : <VolumeX className="w-3.5 h-3.5 text-slate-500" />}
+            {audioEnabled ? <Volume2 className="w-3.5 h-3.5 text-cyan-400" /> : <VolumeX className="w-3.5 h-3.5 text-slate-500" />}
           </button>
 
           <button
@@ -563,7 +563,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
             onClick={() => setExpanded((v) => !v)}
             aria-label={expanded ? 'Contraer vista de pantalla' : 'Expandir vista de pantalla'}
             title={expanded ? 'Vista normal' : 'Expandir visor'}
-            className="p-2 rounded-lg border border-slate-700 bg-slate-900/70 hover:bg-slate-800 text-slate-200 transition-colors cursor-pointer"
+            className="p-2 rounded-lg border border-cyan-500/25 bg-[#0B1224] hover:border-cyan-400/50 text-cyan-200 transition-colors cursor-pointer"
           >
             {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
@@ -571,16 +571,16 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
       </div>
 
       {/* Live WebRTC Metrics & On-the-Fly Resolution/Codec Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-slate-800/80 bg-[#090E1A]">
-        <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 border-b border-cyan-500/15 bg-[#04070F]">
+        <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-cyan-100">
           <span>{fpsReal || 0} fps</span>
-          <span aria-hidden="true" className="text-slate-600">·</span>
+          <span aria-hidden="true" className="text-cyan-500/40">·</span>
           <span>{bitrateMbps.toFixed(1)} Mbps</span>
-          <span aria-hidden="true" className="text-slate-600">·</span>
+          <span aria-hidden="true" className="text-cyan-500/40">·</span>
           <span>{rttMs > 0 ? `${rttMs} ms` : '--'}</span>
           {webrtcState === 'reconnecting' && (
             <>
-              <span aria-hidden="true" className="text-slate-600">·</span>
+              <span aria-hidden="true" className="text-cyan-500/40">·</span>
               <span className="text-amber-400">Reconectando ({reconnectAttempt})</span>
             </>
           )}
@@ -596,7 +596,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
                 resolution: e.target.value as VideoResolution,
               })
             }
-            className="px-2.5 py-1 rounded-lg bg-[#0E1525] border border-slate-800 text-xs font-mono text-sky-300 focus:border-sky-500 focus:outline-none cursor-pointer"
+            className="px-2.5 py-1 rounded-lg bg-[#080E1E] border border-cyan-500/25 text-xs font-mono text-cyan-300 focus:border-cyan-400 focus:outline-none cursor-pointer"
           >
             <option value="720p">720p</option>
             <option value="1080p">1080p</option>
@@ -612,7 +612,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
                 codec: e.target.value as VideoCodec,
               })
             }
-            className="px-2.5 py-1 rounded-lg bg-[#0E1525] border border-slate-800 text-xs font-mono text-sky-300 focus:border-sky-500 focus:outline-none cursor-pointer"
+            className="px-2.5 py-1 rounded-lg bg-[#080E1E] border border-cyan-500/25 text-xs font-mono text-cyan-300 focus:border-cyan-400 focus:outline-none cursor-pointer"
           >
             <option value="H264_LL">H.264 LL</option>
             <option value="H265_HEVC">H.265 HEVC</option>
@@ -621,10 +621,10 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
         </div>
       </div>
 
-      {/* Screen Canvas Stage */}
-      <div className="relative flex-1 flex flex-col items-center justify-center p-4 min-h-[450px] bg-[#070B14]">
+      {/* Frameless Edge-to-Edge Screen Canvas Stage (Sin marco) */}
+      <div className="relative flex-1 flex flex-col items-center justify-center p-4 min-h-[450px] bg-[#04070F]">
         <div
-          className={`relative rounded-[26px] p-1.5 bg-[#0F172A] border border-slate-800 shadow-2xl transition-all duration-200 ${
+          className={`relative rounded-xl overflow-hidden border border-cyan-400/35 shadow-[0_0_32px_rgba(34,211,238,0.14)] transition-all duration-200 ${
             landscape ? 'w-full max-w-[660px]' : 'w-full max-w-[295px]'
           }`}
         >
@@ -636,19 +636,19 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onWheel={handleWheel}
-            className="w-full h-auto block rounded-[20px] cursor-crosshair touch-none select-none"
+            className="w-full h-auto block cursor-crosshair touch-none select-none"
           />
 
           {connectionStatus === 'disconnected' && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 rounded-[28px] bg-slate-950/80 backdrop-blur-xs p-6 text-center">
-              <WifiOff className="w-8 h-8 text-slate-400" />
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/85 backdrop-blur-xs p-6 text-center">
+              <WifiOff className="w-8 h-8 text-cyan-400/70" />
               <p className="text-sm font-medium text-slate-200">
                 Conexión pausada con el dispositivo
               </p>
               <button
                 type="button"
                 onClick={onReconnect}
-                className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold transition-colors cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-semibold neon-glow-btn transition-all cursor-pointer"
               >
                 Reconectar ahora
               </button>
@@ -657,7 +657,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
         </div>
 
         <p className="mt-3 text-xs text-slate-500 text-center">
-          Haz clic o arrastra directamente sobre la pantalla para inyectar toques y gestos en tiempo real.
+          Visor sin marco · Haz clic o arrastra sobre la pantalla para inyectar toques en tiempo real.
         </p>
       </div>
     </section>

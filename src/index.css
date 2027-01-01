@@ -10,8 +10,9 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #090e1a;
+    background-color: #04070f;
     color: #f1f5f9;
+    overflow-x: hidden;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -28,21 +29,44 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom slim scrollbar for Obsidian Studio */
+/* Frameless Electron window drag region */
+.app-drag {
+  -webkit-app-region: drag;
+}
+
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Subtle Neon Obsidian card surface */
+.neon-panel {
+  background-color: #080d1a;
+  border: 1px solid rgba(34, 211, 238, 0.16);
+}
+
+.neon-glow-btn {
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.28);
+}
+
+.neon-glow-btn:hover {
+  box-shadow: 0 0 24px rgba(34, 211, 238, 0.42);
+}
+
+/* Slim Neon scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b111e;
+  background: #04070f;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: rgba(34, 211, 238, 0.22);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: rgba(34, 211, 238, 0.4);
 }

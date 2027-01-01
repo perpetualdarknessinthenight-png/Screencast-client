@@ -103,7 +103,7 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5">
+      <div className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5">
         <h1 className="text-xl font-semibold text-slate-50">
           Utilidades, grabaciones e integración Kotlin
         </h1>
@@ -113,7 +113,7 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
       </div>
 
       {/* Recordings & Screenshots Gallery */}
-      <section className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5 space-y-4">
+      <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
             <Film className="w-4 h-4 text-sky-400" />
@@ -191,7 +191,7 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
       {/* Clipboard & File Drop Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Bidirectional Clipboard */}
-        <section className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5 space-y-4">
+        <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-4">
           <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
             <Clipboard className="w-4 h-4 text-sky-400" />
             <span>Portapapeles rápido hacia Android</span>
@@ -235,7 +235,7 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
         </section>
 
         {/* Quick File / APK Transfer */}
-        <section className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5 space-y-4">
+        <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-4">
           <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
             <UploadCloud className="w-4 h-4 text-sky-400" />
             <span>Envío rápido de archivos / APK por LAN</span>
@@ -273,7 +273,7 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
       </div>
 
       {/* Kotlin Integration Code Snippets */}
-      <section className="bg-[#0E1525] border border-slate-800/90 rounded-2xl overflow-hidden">
+      <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800/80">
           <div className="flex items-center gap-2">
             <Code2 className="w-4 h-4 text-sky-400" />

@@ -91,7 +91,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
   return (
     <div className="space-y-6">
       {/* Header + Health Verdict */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5">
         <div>
           <h1 className="text-xl font-semibold text-slate-50">
             Métricas de calidad de conexión
@@ -122,7 +122,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
 
       {/* 4-Column KPI Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-4">
+        <div className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-4">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Latencia RTT</span>
             <Zap className="w-3.5 h-3.5 text-sky-400" />
@@ -135,7 +135,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-4">
+        <div className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-4">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>FPS Reales</span>
             <Gauge className="w-3.5 h-3.5 text-sky-400" />
@@ -148,7 +148,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-4">
+        <div className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-4">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Bitrate Efectivo</span>
             <ArrowDownUp className="w-3.5 h-3.5 text-sky-400" />
@@ -161,7 +161,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
           </div>
         </div>
 
-        <div className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-4">
+        <div className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-4">
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span>Decodificación y Pérdida</span>
             <Cpu className="w-3.5 h-3.5 text-sky-400" />
@@ -177,7 +177,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
 
       {/* Live Rolling Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5 space-y-3">
+        <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
               <Activity className="w-4 h-4 text-sky-400" />
@@ -221,7 +221,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
           </div>
         </section>
 
-        <section className="bg-[#0E1525] border border-slate-800/90 rounded-2xl p-5 space-y-3">
+        <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -267,7 +267,7 @@ export const TelemetryView: React.FC<TelemetryViewProps> = ({
       </div>
 
       {/* Protocol Packet & Event Log */}
-      <section className="bg-[#0E1525] border border-slate-800/90 rounded-2xl overflow-hidden">
+      <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800/80">
           <h2 className="text-sm font-semibold text-slate-100">
             Registro de paquetes TCP 45454 / WebSocket
