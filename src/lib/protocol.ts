@@ -59,7 +59,7 @@ export interface AndroidDevice {
   isVirtualLoopback?: boolean;
 }
 
-export type TouchAction = 'DOWN' | 'MOVE' | 'UP' | 'CANCEL' | 'RIGHT_CLICK' | 'SCROLL';
+export type TouchAction = 'DOWN' | 'MOVE' | 'UP' | 'CANCEL' | 'RIGHT_CLICK' | 'SCROLL' | 'TAP' | 'SWIPE';
 
 export type RemoteNavAction =
   | 'BACK'

@@ -7,6 +7,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 
+if (process.argv.includes('--prod')) {
+  process.env.NODE_ENV = 'production';
+}
+
 const PORT = process.env.PORT || '3000';
 const BASE_URL = `http://localhost:${PORT}`;
 
