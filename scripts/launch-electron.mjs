@@ -40,7 +40,11 @@ async function waitForServer(timeoutMs = 15000) {
   return false;
 }
 
-function resolveTsxCommand() {
+function resolveServerCommand() {
+  const bundledServer = path.join(rootDir, 'dist-server', 'server.cjs');
+  if (process.argv.includes('--prod') && fs.existsSync(bundledServer)) {
+    return { cmd: process.execPath, args: [bundledServer] };
+  }
   const tsxCli = path.join(rootDir, 'node_modules', 'tsx', 'dist', 'cli.mjs');
   if (fs.existsSync(tsxCli)) {
     return { cmd: process.execPath, args: [tsxCli, 'server.ts'] };
@@ -72,7 +76,7 @@ function resolveElectronPath() {
 }
 
 async function main() {
-  const tsx = resolveTsxCommand();
+  const tsx = resolveServerCommand();
   const electronBin = resolveElectronPath();
 
   let serverProc = null;

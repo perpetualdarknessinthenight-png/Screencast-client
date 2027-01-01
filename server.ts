@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
@@ -24,8 +25,35 @@ import { buildZipArchive } from './src/lib/zipBuilder';
 
 const execFileAsync = promisify(execFile);
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+function resolveServerDir(): string {
+  if (process.env.SCREENCAST_APP_ROOT) {
+    return process.env.SCREENCAST_APP_ROOT;
+  }
+  try {
+    if (typeof __dirname !== 'undefined') {
+      return __dirname;
+    }
+  } catch {
+    // ESM runtime without global __dirname
+  }
+  return path.dirname(fileURLToPath(import.meta.url));
+}
+
+function resolveDistPath(): string {
+  if (
+    process.env.SCREENCAST_DIST_PATH &&
+    fs.existsSync(path.join(process.env.SCREENCAST_DIST_PATH, 'index.html'))
+  ) {
+    return process.env.SCREENCAST_DIST_PATH;
+  }
+  const serverDir = resolveServerDir();
+  const candidates = [
+    path.resolve(serverDir, 'dist'),
+    path.resolve(serverDir, '..', 'dist'),
+    path.resolve(process.cwd(), 'dist'),
+  ];
+  return candidates.find((p) => fs.existsSync(path.join(p, 'index.html'))) ?? candidates[0];
+}
 
 const PORT = Number(process.env.PORT || 3000);
 const TCP_CONTROL_PORT = Number(process.env.TCP_CONTROL_PORT || 45454);
@@ -792,7 +820,10 @@ async function startServer() {
     });
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  const isProdMode =
+    process.env.NODE_ENV === 'production' || process.env.ELECTRON_PACKAGED === '1';
+
+  if (!isProdMode) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -800,12 +831,16 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
+    const distPath = resolveDistPath();
     app.use(express.static(distPath));
     app.get(/.*/, (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    console.error(`Error al escuchar en puerto ${PORT}:`, err.message);
+  });
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`ScreenCast Studio Bridge escuchando en http://localhost:${PORT}`);
