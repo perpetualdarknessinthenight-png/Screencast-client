@@ -1,8 +1,11 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
@@ -37,27 +40,48 @@ async function waitForServer(timeoutMs = 15000) {
   return false;
 }
 
-async function main() {
+function resolveTsxCommand() {
+  const tsxCli = path.join(rootDir, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  if (fs.existsSync(tsxCli)) {
+    return { cmd: process.execPath, args: [tsxCli, 'server.ts'] };
+  }
   const tsxBin = path.join(
     rootDir,
     'node_modules',
     '.bin',
     process.platform === 'win32' ? 'tsx.cmd' : 'tsx'
   );
-  const electronBin = path.join(
+  return { cmd: tsxBin, args: ['server.ts'] };
+}
+
+function resolveElectronPath() {
+  try {
+    const resolved = require('electron');
+    if (typeof resolved === 'string' && resolved.length > 0) {
+      return resolved;
+    }
+  } catch {
+    // Fallback below if package export isn't directly resolvable
+  }
+  return path.join(
     rootDir,
     'node_modules',
     '.bin',
     process.platform === 'win32' ? 'electron.cmd' : 'electron'
   );
+}
+
+async function main() {
+  const tsx = resolveTsxCommand();
+  const electronBin = resolveElectronPath();
 
   let serverProc = null;
   if (!(await isHealthy())) {
-    serverProc = spawn(tsxBin, ['server.ts'], {
+    serverProc = spawn(tsx.cmd, tsx.args, {
       cwd: rootDir,
       env: { ...process.env, PORT },
       stdio: 'inherit',
-      shell: process.platform === 'win32',
+      shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(tsx.cmd),
     });
     const ready = await waitForServer();
     if (!ready) {
@@ -71,7 +95,7 @@ async function main() {
     cwd: rootDir,
     env: { ...process.env, ELECTRON_START_URL: BASE_URL },
     stdio: 'inherit',
-    shell: process.platform === 'win32',
+    shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(electronBin),
   });
 
   const cleanup = () => {
