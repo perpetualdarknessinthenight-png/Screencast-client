@@ -119,7 +119,7 @@ export default function App() {
           </nav>
         </div>
 
-        {/* Active Host Summary */}
+        {/* Active Host Exact Connection Identity */}
         <div className="p-3.5 rounded-xl bg-[#080E1E] border border-cyan-500/20 space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="text-slate-400">Enlace activo</span>
@@ -134,9 +134,12 @@ export default function App() {
             </span>
           </div>
           <div className="text-xs font-semibold text-slate-100 truncate">
-            {bridge.activeDevice?.name ?? 'Sin equipo'}
+            {bridge.activeEndpoint.name}
           </div>
-          <div className="text-[11px] font-mono tabular-nums text-cyan-300/80">
+          <div className="text-[11px] font-mono tabular-nums text-cyan-300 truncate">
+            {bridge.activeEndpoint.ip}:{bridge.activeEndpoint.port}
+          </div>
+          <div className="text-[11px] font-mono tabular-nums text-slate-400">
             {bridge.latestSample.fps} fps · {bridge.latestSample.rttMs || '--'} ms ·{' '}
             {bridge.settings.video.bitrateMbps} Mbps
           </div>
@@ -160,10 +163,12 @@ export default function App() {
             </span>
           </div>
 
-          <div className="hidden md:flex items-center gap-3 text-xs font-mono tabular-nums text-slate-400 whitespace-nowrap">
-            <span className="text-cyan-300/90">{bridge.connectionModeLabel}</span>
+          <div className="hidden md:flex items-center gap-2.5 text-xs font-mono tabular-nums text-slate-400 whitespace-nowrap min-w-0">
+            <span className="text-slate-200 truncate max-w-[160px]">{bridge.activeEndpoint.name}</span>
             <span aria-hidden="true">·</span>
-            <span>{bridge.settings.video.resolution}</span>
+            <span className="text-cyan-300">
+              {bridge.activeEndpoint.ip}:{bridge.activeEndpoint.port}
+            </span>
             <span aria-hidden="true">·</span>
             <span>{bridge.latestSample.fps} fps</span>
             <span aria-hidden="true">·</span>
@@ -253,6 +258,8 @@ export default function App() {
               <div className="lg:col-span-7">
                 <AndroidScreenViewport
                   device={bridge.activeDevice}
+                  activeEndpoint={bridge.activeEndpoint}
+                  adbState={bridge.adbState}
                   connectionStatus={bridge.connectionStatus}
                   connectionModeLabel={bridge.connectionModeLabel}
                   webrtcState={bridge.webrtcState}
@@ -290,6 +297,7 @@ export default function App() {
                 <RemoteControlDock
                   sensitivity={bridge.settings.remote.trackpadSensitivity}
                   connected={bridge.connectionStatus === 'connected'}
+                  endpointLabel={`${bridge.activeEndpoint.name} · ${bridge.activeEndpoint.ip}:${bridge.activeEndpoint.port}`}
                   onSendPacket={bridge.sendPacket}
                 />
 
@@ -316,6 +324,8 @@ export default function App() {
               devices={bridge.devices}
               activeDeviceId={bridge.activeDeviceId}
               connectionStatus={bridge.connectionStatus}
+              networkInfo={bridge.networkInfo}
+              incomingPeers={bridge.incomingPeers}
               onConnect={(dev) => {
                 bridge.connectToDevice(dev);
                 setActiveTab('stream');
@@ -357,6 +367,11 @@ export default function App() {
           {activeTab === 'utilities' && (
             <UtilitiesView
               captures={bridge.captures}
+              activeIp={bridge.activeEndpoint.ip}
+              adbState={bridge.adbState}
+              onRefreshAdb={bridge.refreshAdbStatus}
+              onConnectAdbWifi={bridge.connectAdbWifi}
+              onToggleAdbAutoExecute={bridge.setAdbAutoExecute}
               onDeleteCapture={bridge.deleteCapture}
               onSendPacket={bridge.sendPacket}
             />

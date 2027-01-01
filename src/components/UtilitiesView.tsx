@@ -5,25 +5,28 @@ import {
   Code2,
   Copy,
   Download,
+  FileArchive,
   FileUp,
   Film,
   Image as ImageIcon,
   Send,
+  Smartphone,
+  Terminal,
   Trash2,
   UploadCloud,
 } from 'lucide-react';
-import { MediaCaptureItem } from '../hooks/useScreencastBridge';
+import { AdbState, MediaCaptureItem } from '../hooks/useScreencastBridge';
 import { ControlPacket } from '../lib/protocol';
-import {
-  ADB_REVERSE_COMMANDS,
-  JETPACK_COMPOSE_METRICS_SNIPPET,
-  KOTLIN_TCP_SERVER_SNIPPET,
-  KOTLIN_WEBRTC_CLIENT_SNIPPET,
-  KOTLIN_WS_STREAMER_SNIPPET,
-} from '../lib/kotlinSnippets';
+import { SDK_BUNDLE_FILES } from '../lib/kotlinSnippets';
+import { buildZipArchive } from '../lib/zipBuilder';
 
 interface UtilitiesViewProps {
   captures: MediaCaptureItem[];
+  activeIp: string;
+  adbState: AdbState;
+  onRefreshAdb: () => void;
+  onConnectAdbWifi: (ip: string, port?: number) => Promise<boolean>;
+  onToggleAdbAutoExecute: (enabled: boolean) => void;
   onDeleteCapture: (id: string) => void;
   onSendPacket: (packet: ControlPacket) => void;
 }
@@ -37,17 +40,30 @@ interface StagedFile {
 
 export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
   captures,
+  activeIp,
+  adbState,
+  onRefreshAdb,
+  onConnectAdbWifi,
+  onToggleAdbAutoExecute,
   onDeleteCapture,
   onSendPacket,
 }) => {
   const [clipboardText, setClipboardText] = useState('');
   const [clipboardHistory, setClipboardHistory] = useState<string[]>([
     'adb reverse tcp:3000 tcp:3000',
-    '192.168.1.170:45454',
+    '192.168.1.95:45454',
   ]);
   const [stagedFiles, setStagedFiles] = useState<StagedFile[]>([]);
-  const [snippetTab, setSnippetTab] = useState<'webrtc' | 'compose' | 'tcp' | 'ws' | 'adb'>('webrtc');
+  const [snippetId, setSnippetId] = useState<string>(SDK_BUNDLE_FILES[0].id);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
+  const [adbIpInput, setAdbIpInput] = useState(
+    activeIp && activeIp !== '127.0.0.1' ? activeIp : '192.168.1.95'
+  );
+  const [adbPortInput, setAdbPortInput] = useState('5555');
+  const [adbBusy, setAdbBusy] = useState(false);
+
+  const selectedSdkFile =
+    SDK_BUNDLE_FILES.find((f) => f.id === snippetId) ?? SDK_BUNDLE_FILES[0];
 
   const handleSendClipboard = (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,25 +90,53 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
     });
   };
 
-  const activeSnippet =
-    snippetTab === 'webrtc'
-      ? KOTLIN_WEBRTC_CLIENT_SNIPPET
-      : snippetTab === 'compose'
-        ? JETPACK_COMPOSE_METRICS_SNIPPET
-        : snippetTab === 'tcp'
-          ? KOTLIN_TCP_SERVER_SNIPPET
-          : snippetTab === 'ws'
-            ? KOTLIN_WS_STREAMER_SNIPPET
-            : ADB_REVERSE_COMMANDS;
-
   const copySnippet = async () => {
     try {
-      await navigator.clipboard.writeText(activeSnippet);
+      await navigator.clipboard.writeText(selectedSdkFile.content);
       setCopiedSnippet(true);
       window.setTimeout(() => setCopiedSnippet(false), 1800);
     } catch {
       // clipboard blocked
     }
+  };
+
+  const downloadSingleSdkFile = () => {
+    const blob = new Blob([selectedSdkFile.content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = selectedSdkFile.filename;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const downloadFullSdkZip = () => {
+    const readme = [
+      '# ScreenCast / StreamSync Android Kotlin SDK',
+      '',
+      'Archivos incluidos:',
+      ...SDK_BUNDLE_FILES.map((f) => `- ${f.zipPath}: ${f.description}`),
+    ].join('\n');
+
+    const zipBytes = buildZipArchive([
+      { path: 'screencast-sdk/README.md', content: readme },
+      ...SDK_BUNDLE_FILES.map((f) => ({ path: f.zipPath, content: f.content })),
+    ]);
+
+    const blob = new Blob([zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'screencast-android-sdk.zip';
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleAdbConnect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdbBusy(true);
+    await onConnectAdbWifi(adbIpInput.trim(), Number(adbPortInput) || 5555);
+    setAdbBusy(false);
   };
 
   const formatBytes = (bytes: number) => {
@@ -103,26 +147,193 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5">
-        <h1 className="text-xl font-semibold text-slate-50">
-          Utilidades, grabaciones e integración Kotlin
-        </h1>
-        <p className="text-sm text-slate-400 mt-1">
-          Descarga tus grabaciones de pantalla, sincroniza el portapapeles y obtén el código Kotlin listo para tu app Android.
-        </p>
+      <div className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold text-slate-50">
+            Utilidades, ejecución real Android y descarga SDK Kotlin
+          </h1>
+          <p className="text-sm text-slate-400 mt-1">
+            Descarga las APIs completas de Accesibilidad, TCP 45454, QR StreamSync y WebRTC o enlaza ADB Wi-Fi para ejecutar gestos reales.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={downloadFullSdkZip}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-semibold neon-glow-btn transition-all whitespace-nowrap cursor-pointer shrink-0"
+        >
+          <FileArchive className="w-4 h-4" />
+          <span>Descargar SDK completo (.zip)</span>
+        </button>
       </div>
+
+      {/* Real Android Execution Bridge (ADB Wi-Fi + Accessibility diagnostic) */}
+      <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+              <Terminal className="w-4 h-4 text-cyan-400" />
+              <span>Ejecución real en Android (Accesibilidad / ADB Wi-Fi)</span>
+            </h2>
+            <p className="text-xs text-slate-400">
+              Si al enviar una acción aparece <code className="text-cyan-300">Remoto: Nav: MENU</code> en el móvil pero no ejecuta el gesto en el sistema, activa <strong className="text-slate-200">Control global del sistema (Accesibilidad)</strong> en el móvil o conecta ADB Wi-Fi aquí.
+            </p>
+          </div>
+
+          <label className="inline-flex items-center gap-2 text-xs text-slate-200 cursor-pointer shrink-0">
+            <input
+              type="checkbox"
+              checked={adbState.autoExecute}
+              onChange={(e) => onToggleAdbAutoExecute(e.target.checked)}
+              className="w-4 h-4 accent-cyan-400 cursor-pointer"
+            />
+            <span>Ejecutar gestos vía ADB cuando esté enlazado</span>
+          </label>
+        </div>
+
+        <form onSubmit={handleAdbConnect} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end">
+          <div className="sm:col-span-2">
+            <label htmlFor="adb-ip" className="block text-[11px] text-slate-400 mb-1">
+              IP del teléfono (ADB Wi-Fi)
+            </label>
+            <input
+              id="adb-ip"
+              type="text"
+              value={adbIpInput}
+              onChange={(e) => setAdbIpInput(e.target.value)}
+              placeholder="192.168.1.95"
+              className="w-full px-3 py-2 rounded-xl bg-[#04070F] border border-cyan-500/25 text-xs font-mono text-slate-100"
+            />
+          </div>
+          <div>
+            <label htmlFor="adb-port" className="block text-[11px] text-slate-400 mb-1">
+              Puerto ADB
+            </label>
+            <input
+              id="adb-port"
+              type="number"
+              value={adbPortInput}
+              onChange={(e) => setAdbPortInput(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-[#04070F] border border-cyan-500/25 text-xs font-mono text-slate-100"
+            />
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={adbBusy}
+              className="flex-1 py-2 px-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              {adbBusy ? 'Conectando...' : 'Conectar ADB'}
+            </button>
+            <button
+              type="button"
+              onClick={onRefreshAdb}
+              className="py-2 px-3 rounded-xl border border-cyan-500/25 bg-[#04070F] hover:bg-[#0D162B] text-xs text-cyan-200 cursor-pointer"
+            >
+              Estado
+            </button>
+          </div>
+        </form>
+
+        <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-slate-400 bg-[#04070F] border border-cyan-500/15 rounded-xl px-3.5 py-2.5">
+          <Smartphone className="w-4 h-4 text-cyan-400 shrink-0" />
+          <span>
+            ADB CLI: {adbState.available ? 'Instalado en el host' : 'No detectado en PATH (usa AccessibilityService.kt en el móvil)'}
+          </span>
+          {adbState.serials.length > 0 && (
+            <span className="text-emerald-400">
+              · Dispositivos activos: {adbState.serials.join(', ')}
+            </span>
+          )}
+        </div>
+      </section>
+
+      {/* Downloadable Kotlin Integration SDK APIs */}
+      <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-cyan-500/15">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <Code2 className="w-4 h-4 text-cyan-400" />
+              <h2 className="text-sm font-semibold text-slate-100">
+                APIs del SDK Android Kotlin (descargables)
+              </h2>
+            </div>
+            <p className="text-xs text-slate-400">{selectedSdkFile.description}</p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={downloadSingleSdkFile}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-xs font-semibold text-slate-950 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Descargar {selectedSdkFile.filename}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={downloadFullSdkZip}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/30 bg-[#0B1224] hover:bg-[#111C38] text-xs font-medium text-cyan-200 cursor-pointer"
+            >
+              <FileArchive className="w-3.5 h-3.5 text-cyan-400" />
+              <span>ZIP completo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={copySnippet}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-[#0B1224] hover:bg-slate-800 text-xs font-medium text-slate-200 cursor-pointer"
+            >
+              {copiedSnippet ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Copiado</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copiar</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* SDK API Tabs */}
+        <div className="flex flex-wrap gap-1.5 px-5 py-3 bg-[#050914] border-b border-cyan-500/10">
+          {SDK_BUNDLE_FILES.map((file) => (
+            <button
+              key={file.id}
+              type="button"
+              onClick={() => setSnippetId(file.id)}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
+                snippetId === file.id
+                  ? 'bg-cyan-400/15 text-cyan-300 border border-cyan-400/45'
+                  : 'bg-[#080D1A] text-slate-400 hover:text-slate-200 border border-slate-800'
+              }`}
+            >
+              {file.label}
+            </button>
+          ))}
+        </div>
+
+        <pre className="p-5 bg-[#04070F] text-xs font-mono text-slate-300 overflow-x-auto max-h-96 leading-relaxed">
+          {selectedSdkFile.content}
+        </pre>
+      </section>
 
       {/* Recordings & Screenshots Gallery */}
       <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-            <Film className="w-4 h-4 text-sky-400" />
+            <Film className="w-4 h-4 text-cyan-400" />
             <span>Grabaciones y capturas de sesión ({captures.length})</span>
           </h2>
         </div>
 
         {captures.length === 0 ? (
-          <div className="rounded-xl bg-[#090E1A] border border-slate-800 p-8 text-center space-y-2">
+          <div className="rounded-xl bg-[#04070F] border border-cyan-500/15 p-8 text-center space-y-2">
             <ImageIcon className="w-7 h-7 text-slate-500 mx-auto" />
             <p className="text-sm text-slate-300 font-medium">
               Aún no hay grabaciones ni capturas guardadas
@@ -138,7 +349,7 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
               <div
                 key={item.id}
                 data-testid={`capture-item-${item.kind}`}
-                className="rounded-xl bg-[#090E1A] border border-slate-800 overflow-hidden flex flex-col"
+                className="rounded-xl bg-[#04070F] border border-cyan-500/20 overflow-hidden flex flex-col"
               >
                 <div className="aspect-video bg-black flex items-center justify-center overflow-hidden">
                   {item.kind === 'video' ? (
@@ -168,7 +379,7 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
                       href={item.url}
                       download={item.name}
                       aria-label={`Descargar ${item.name}`}
-                      className="p-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 transition-colors"
+                      className="p-2 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 transition-colors"
                     >
                       <Download className="w-3.5 h-3.5" />
                     </a>
@@ -190,10 +401,9 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
 
       {/* Clipboard & File Drop Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Bidirectional Clipboard */}
         <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-4">
           <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-            <Clipboard className="w-4 h-4 text-sky-400" />
+            <Clipboard className="w-4 h-4 text-cyan-400" />
             <span>Portapapeles rápido hacia Android</span>
           </h2>
 
@@ -204,11 +414,11 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
               onChange={(e) => setClipboardText(e.target.value)}
               placeholder="Pega URL, token o texto para enviar al portapapeles..."
               aria-label="Contenido para portapapeles remoto"
-              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#090E1A] border border-slate-800 focus:border-sky-500 focus:outline-none text-sm text-slate-100 placeholder:text-slate-500"
+              className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#04070F] border border-cyan-500/25 focus:border-cyan-400 focus:outline-none text-sm text-slate-100 placeholder:text-slate-500"
             />
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Enviar</span>
@@ -225,7 +435,7 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
                   onClick={() =>
                     onSendPacket({ type: 'CLIPBOARD', content: item, timestamp: Date.now() })
                   }
-                  className="px-3 py-1.5 rounded-lg bg-[#090E1A] hover:bg-[#17233D] border border-slate-800 text-xs font-mono text-slate-300 max-w-full truncate cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[#04070F] hover:bg-[#0D162B] border border-cyan-500/20 text-xs font-mono text-slate-300 max-w-full truncate cursor-pointer"
                 >
                   {item}
                 </button>
@@ -234,15 +444,14 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
           </div>
         </section>
 
-        {/* Quick File / APK Transfer */}
         <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl p-5 space-y-4">
           <h2 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-            <UploadCloud className="w-4 h-4 text-sky-400" />
+            <UploadCloud className="w-4 h-4 text-cyan-400" />
             <span>Envío rápido de archivos / APK por LAN</span>
           </h2>
 
-          <label className="flex flex-col items-center justify-center gap-2 p-6 rounded-xl bg-[#090E1A] border border-dashed border-slate-700 hover:border-sky-500/70 transition-colors cursor-pointer text-center">
-            <FileUp className="w-6 h-6 text-sky-400" />
+          <label className="flex flex-col items-center justify-center gap-2 p-6 rounded-xl bg-[#04070F] border border-dashed border-cyan-500/30 hover:border-cyan-400 transition-colors cursor-pointer text-center">
+            <FileUp className="w-6 h-6 text-cyan-400" />
             <span className="text-xs font-medium text-slate-200">
               Selecciona archivos (.apk, .jpg, .pdf, .mp4) para enviar al dispositivo
             </span>
@@ -255,7 +464,7 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
           </label>
 
           {stagedFiles.length > 0 && (
-            <div className="divide-y divide-slate-800/70 rounded-xl bg-[#090E1A] border border-slate-800">
+            <div className="divide-y divide-slate-800/70 rounded-xl bg-[#04070F] border border-cyan-500/20">
               {stagedFiles.map((f) => (
                 <div
                   key={f.id}
@@ -271,100 +480,6 @@ export const UtilitiesView: React.FC<UtilitiesViewProps> = ({
           )}
         </section>
       </div>
-
-      {/* Kotlin Integration Code Snippets */}
-      <section className="bg-[#080D1A] border border-cyan-500/20 rounded-2xl overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-800/80">
-          <div className="flex items-center gap-2">
-            <Code2 className="w-4 h-4 text-sky-400" />
-            <h2 className="text-sm font-semibold text-slate-100">
-              SDK de enlace para tu app Android en Kotlin
-            </h2>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <div className="flex flex-wrap items-center p-0.5 rounded-lg bg-[#090E1A] border border-slate-800">
-              <button
-                type="button"
-                onClick={() => setSnippetTab('webrtc')}
-                className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
-                  snippetTab === 'webrtc'
-                    ? 'bg-[#162742] text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                WebRtcClient.kt
-              </button>
-              <button
-                type="button"
-                onClick={() => setSnippetTab('compose')}
-                className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
-                  snippetTab === 'compose'
-                    ? 'bg-[#162742] text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                ComposeMetrics.kt
-              </button>
-              <button
-                type="button"
-                onClick={() => setSnippetTab('tcp')}
-                className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
-                  snippetTab === 'tcp'
-                    ? 'bg-[#162742] text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                TcpControlServer.kt
-              </button>
-              <button
-                type="button"
-                onClick={() => setSnippetTab('ws')}
-                className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
-                  snippetTab === 'ws'
-                    ? 'bg-[#162742] text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                WebSocketVideo.kt
-              </button>
-              <button
-                type="button"
-                onClick={() => setSnippetTab('adb')}
-                className={`px-3 py-1 rounded-md text-xs font-medium cursor-pointer ${
-                  snippetTab === 'adb'
-                    ? 'bg-[#162742] text-sky-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                ADB / USB
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={copySnippet}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-[#111A2E] hover:bg-slate-800 text-xs font-medium text-slate-200 cursor-pointer"
-            >
-              {copiedSnippet ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Copiado</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copiar</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        <pre className="p-5 bg-[#090E1A] text-xs font-mono text-slate-300 overflow-x-auto max-h-96 leading-relaxed">
-          {activeSnippet}
-        </pre>
-      </section>
     </div>
   );
 };

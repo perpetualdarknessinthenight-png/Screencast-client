@@ -122,6 +122,22 @@ export type ControlPacket =
       sentAt: number;
     };
 
+export interface ParsedQrPairing {
+  name: string;
+  ip: string;
+  port: number;
+  protocol: DeviceProtocol;
+  format: 'streamsync' | 'json' | 'address';
+  raw: string;
+}
+
+export interface ParsedHostMessage {
+  kind: 'HELLO' | 'PACKET' | 'TEXT_CMD';
+  name?: string;
+  summary: string;
+  packet?: ControlPacket;
+}
+
 export function clampNormalized(value: number): number {
   if (!Number.isFinite(value)) return 0.5;
   const clamped = Math.max(0, Math.min(1, value));
@@ -243,20 +259,232 @@ export function parseKotlinPacket(raw: string): ControlPacket | null {
   }
 }
 
+/**
+ * Generates QR pairing payload compatible with the Android StreamSync / ScreenCast app:
+ * Format: StreamSync:<DeviceName>:<IP>:<Port>
+ * Example: StreamSync:ScreenCast-Studio-PC:192.168.1.188:45454
+ */
 export function buildQrPairingPayload(
   host: string,
   port: number,
-  token: string,
+  deviceName = 'ScreenCast-Studio-PC',
+  _wsUrl?: string
+): string {
+  const cleanHost = host.trim() || '127.0.0.1';
+  const safePort = Number.isInteger(port) && port > 0 && port <= 65535 ? port : 45454;
+  const cleanName = deviceName.trim().replace(/[:\r\n]+/g, '-') || 'ScreenCast-Studio-PC';
+  return `StreamSync:${cleanName}:${cleanHost}:${safePort}`;
+}
+
+export function buildJsonQrPairingPayload(
+  host: string,
+  port: number,
+  deviceName: string,
   wsUrl: string
 ): string {
   return JSON.stringify({
-    app: 'ScreenCast',
-    protocol: 'screencast-tcp-v1',
+    app: 'StreamSync',
+    protocol: 'streamsync-tcp-v1',
+    name: deviceName,
     host,
     port,
     wsUrl,
-    token,
   });
+}
+
+/**
+ * Parses QR payloads scanned from the Android StreamSync app or pasted manually:
+ * - StreamSync:StreamSync-25100RA69G:192.168.1.95:45454
+ * - streamsync://StreamSync-25100RA69G@192.168.1.95:45454
+ * - JSON { host/ip, port, name/app }
+ * - 192.168.1.95:45454
+ */
+export function parseQrPairingPayload(raw: string): ParsedQrPairing | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // 1. Native StreamSync format: StreamSync:<Name>:<IP>:<Port>
+  if (/^streamsync:/i.test(trimmed) && !trimmed.toLowerCase().startsWith('streamsync://')) {
+    const parts = trimmed.split(':');
+    if (parts.length >= 4) {
+      const port = Number(parts[parts.length - 1]);
+      const ip = parts[parts.length - 2]?.trim() ?? '';
+      const name = parts.slice(1, -2).join(':').trim() || `StreamSync-${ip}`;
+      const addr = validateDeviceAddress(ip, port);
+      if (addr.valid) {
+        return {
+          name,
+          ip,
+          port,
+          protocol: 'TCP_45454',
+          format: 'streamsync',
+          raw: trimmed,
+        };
+      }
+    }
+  }
+
+  // 2. URI format: streamsync://name@ip:port or streamsync://ip:port
+  if (trimmed.toLowerCase().startsWith('streamsync://')) {
+    try {
+      const parsed = new URL(trimmed);
+      const ip = parsed.hostname;
+      const port = Number(parsed.port || 45454);
+      const name = decodeURIComponent(parsed.username || '') || `StreamSync-${ip}`;
+      const addr = validateDeviceAddress(ip, port);
+      if (addr.valid) {
+        return {
+          name,
+          ip,
+          port,
+          protocol: 'TCP_45454',
+          format: 'streamsync',
+          raw: trimmed,
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  // 3. JSON payload
+  if (trimmed.startsWith('{')) {
+    try {
+      const obj = JSON.parse(trimmed) as Record<string, unknown>;
+      const ip = String(obj.host ?? obj.ip ?? '').trim();
+      const port = Number(obj.port ?? 45454);
+      const name = String(obj.name ?? obj.deviceName ?? obj.app ?? `Dispositivo ${ip}`).trim();
+      const addr = validateDeviceAddress(ip, port);
+      if (addr.valid) {
+        return {
+          name,
+          ip,
+          port,
+          protocol: obj.wsUrl ? 'WEBSOCKET' : 'TCP_45454',
+          format: 'json',
+          raw: trimmed,
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  // 4. Bare ip:port or ip
+  const colonIdx = trimmed.lastIndexOf(':');
+  if (colonIdx > 0) {
+    const ip = trimmed.slice(0, colonIdx).trim();
+    const port = Number(trimmed.slice(colonIdx + 1).trim());
+    const addr = validateDeviceAddress(ip, port);
+    if (addr.valid) {
+      return {
+        name: `Android ${ip}`,
+        ip,
+        port,
+        protocol: 'TCP_45454',
+        format: 'address',
+        raw: trimmed,
+      };
+    }
+  } else {
+    const addr = validateDeviceAddress(trimmed, 45454);
+    if (addr.valid) {
+      return {
+        name: `Android ${trimmed}`,
+        ip: trimmed,
+        port: 45454,
+        protocol: 'TCP_45454',
+        format: 'address',
+        raw: trimmed,
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Parses incoming TCP 45454 lines from the Android StreamSync app (both JSON & plain text).
+ */
+export function parseIncomingHostMessage(raw: string): ParsedHostMessage {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { kind: 'TEXT_CMD', summary: '' };
+  }
+
+  // Check JSON packet first
+  const packet = parseKotlinPacket(trimmed);
+  if (packet) {
+    if (packet.type === 'NAV') {
+      return { kind: 'PACKET', summary: `NAV ${packet.action}`, packet };
+    }
+    if (packet.type === 'DPAD') {
+      return { kind: 'PACKET', summary: `DPAD ${packet.action}`, packet };
+    }
+    if (packet.type === 'TOUCH') {
+      return {
+        kind: 'PACKET',
+        summary: `TOUCH ${packet.action} (${packet.x.toFixed(2)}, ${packet.y.toFixed(2)})`,
+        packet,
+      };
+    }
+    if (packet.type === 'TEXT') {
+      return { kind: 'PACKET', summary: `TEXT "${packet.text}"`, packet };
+    }
+    return { kind: 'PACKET', summary: packet.type, packet };
+  }
+
+  // Check HELLO / StreamSync handshake line
+  if (/^(HELLO|DEVICE|NAME|STREAMSYNC)[:\s]/i.test(trimmed)) {
+    const nameMatch = trimmed.match(/^(?:HELLO|DEVICE|NAME|STREAMSYNC)[:\s]+(.+)$/i);
+    const extracted = nameMatch?.[1]?.split(':')[0]?.trim() || trimmed;
+    return {
+      kind: 'HELLO',
+      name: extracted,
+      summary: `Identidad recibida: ${extracted}`,
+    };
+  }
+
+  // Parse StreamSync text lines like "NAV DPAD_DOWN", "TX NAV DPAD_DOWN", "SCROLL ↑ 92"
+  const clean = trimmed.replace(/^(?:TX|RX)\s+/i, '');
+  const now = Date.now();
+  if (/^NAV[:\s]+(BACK|HOME|MENU|RECENTS|POWER|VOL_UP|VOL_DOWN|WAKE)/i.test(clean)) {
+    const action = clean.split(/[:\s]+/)[1].toUpperCase() as RemoteNavAction;
+    return {
+      kind: 'TEXT_CMD',
+      summary: clean,
+      packet: { type: 'NAV', action, timestamp: now },
+    };
+  }
+  if (/^(?:NAV\s+)?DPAD_(UP|DOWN|LEFT|RIGHT|CENTER)/i.test(clean)) {
+    const match = clean.match(/DPAD_(UP|DOWN|LEFT|RIGHT|CENTER)/i);
+    const action = (match?.[1]?.toUpperCase() || 'CENTER') as DPadAction;
+    return {
+      kind: 'TEXT_CMD',
+      summary: clean,
+      packet: { type: 'DPAD', action, timestamp: now },
+    };
+  }
+  if (/^SCROLL/i.test(clean)) {
+    const numMatch = clean.match(/-?\d+/);
+    const mag = numMatch ? Number(numMatch[0]) : 120;
+    const isUp = clean.includes('↑') || clean.toUpperCase().includes('UP');
+    return {
+      kind: 'TEXT_CMD',
+      summary: clean,
+      packet: {
+        type: 'TOUCH',
+        action: 'SCROLL',
+        x: 0.5,
+        y: 0.5,
+        dx: 0,
+        dy: isUp ? -Math.abs(mag) : Math.abs(mag),
+        timestamp: now,
+      },
+    };
+  }
+
+  return { kind: 'TEXT_CMD', summary: clean };
 }
 
 export const DEFAULT_DEVICES: AndroidDevice[] = [
@@ -275,6 +503,21 @@ export const DEFAULT_DEVICES: AndroidDevice[] = [
     resolution: '1440x3200',
     favorite: true,
     isVirtualLoopback: true,
+  },
+  {
+    id: 'streamsync-phone-95',
+    name: 'StreamSync-25100RA69G',
+    model: 'Android StreamSync · TCP 45454',
+    osLabel: 'HyperOS · Receptor TV / Host',
+    ip: '192.168.1.95',
+    port: 45454,
+    protocol: 'TCP_45454',
+    channel: 'TCP Direct',
+    status: 'online',
+    latencyMs: 12,
+    batteryPct: 53,
+    resolution: '1080x2400',
+    favorite: true,
   },
   {
     id: 'roku-premiere-170',
@@ -302,21 +545,6 @@ export const DEFAULT_DEVICES: AndroidDevice[] = [
     status: 'online',
     latencyMs: 18,
     resolution: '3840x2160',
-    favorite: true,
-  },
-  {
-    id: 'pixel-studio-tablet',
-    name: 'Pixel Tablet Studio',
-    model: 'Android 15 · TCP Host',
-    osLabel: 'TCP 45454 · NSD',
-    ip: '192.168.1.142',
-    port: 45454,
-    protocol: 'TCP_45454',
-    channel: 'TCP Direct',
-    status: 'offline',
-    latencyMs: null,
-    batteryPct: 62,
-    resolution: '2560x1600',
     favorite: false,
   },
 ];

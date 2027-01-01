@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyTrackpadDelta,
+  buildJsonQrPairingPayload,
   buildQrPairingPayload,
   clampNormalized,
   getPresetConfig,
+  parseIncomingHostMessage,
   parseKotlinPacket,
+  parseQrPairingPayload,
   serializeKotlinPacket,
   validateDeviceAddress,
 } from './protocol';
@@ -65,11 +68,45 @@ test('serializeKotlinPacket and parseKotlinPacket round-trip cleanly', () => {
   assert.equal(parseKotlinPacket('{bad json'), null);
 });
 
-test('buildQrPairingPayload encodes pairing metadata', () => {
-  const payload = JSON.parse(
-    buildQrPairingPayload('192.168.1.50', 45454, 'tok-99', 'ws://192.168.1.50:3000/ws')
-  );
-  assert.equal(payload.app, 'ScreenCast');
-  assert.equal(payload.port, 45454);
-  assert.equal(payload.token, 'tok-99');
+test('buildQrPairingPayload generates StreamSync-compatible payload and parseQrPairingPayload decodes all variants', () => {
+  const streamSyncStr = buildQrPairingPayload('192.168.1.188', 45454, 'Mi-PC-Studio');
+  assert.equal(streamSyncStr, 'StreamSync:Mi-PC-Studio:192.168.1.188:45454');
+
+  const decodedMobile = parseQrPairingPayload('StreamSync:StreamSync-25100RA69G:192.168.1.95:45454');
+  assert.deepEqual(decodedMobile, {
+    name: 'StreamSync-25100RA69G',
+    ip: '192.168.1.95',
+    port: 45454,
+    protocol: 'TCP_45454',
+    format: 'streamsync',
+    raw: 'StreamSync:StreamSync-25100RA69G:192.168.1.95:45454',
+  });
+
+  const decodedUri = parseQrPairingPayload('streamsync://PixelPhone@192.168.1.77:45454');
+  assert.equal(decodedUri?.ip, '192.168.1.77');
+  assert.equal(decodedUri?.name, 'PixelPhone');
+
+  const jsonPayload = buildJsonQrPairingPayload('192.168.1.50', 45454, 'Studio', 'ws://192.168.1.50:3000/ws');
+  const decodedJson = parseQrPairingPayload(jsonPayload);
+  assert.equal(decodedJson?.ip, '192.168.1.50');
+  assert.equal(decodedJson?.name, 'Studio');
+
+  assert.equal(parseQrPairingPayload('not-valid-:::99999'), null);
+});
+
+test('parseIncomingHostMessage handles StreamSync JSON and plain-text lines', () => {
+  const navJson = parseIncomingHostMessage('{"type":"NAV","action":"MENU","timestamp":1}');
+  assert.equal(navJson.kind, 'PACKET');
+  assert.equal(navJson.summary, 'NAV MENU');
+
+  const dpadText = parseIncomingHostMessage('TX NAV DPAD_DOWN');
+  assert.equal(dpadText.kind, 'TEXT_CMD');
+  assert.equal(dpadText.packet?.type, 'DPAD');
+
+  const scrollText = parseIncomingHostMessage('TX SCROLL ↑ 92');
+  assert.equal(scrollText.packet?.type, 'TOUCH');
+
+  const hello = parseIncomingHostMessage('HELLO StreamSync-25100RA69G');
+  assert.equal(hello.kind, 'HELLO');
+  assert.equal(hello.name, 'StreamSync-25100RA69G');
 });

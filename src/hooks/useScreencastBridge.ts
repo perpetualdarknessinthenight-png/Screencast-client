@@ -7,6 +7,7 @@ import {
   RemoteControlConfig,
   VideoQualityConfig,
   getPresetConfig,
+  parseIncomingHostMessage,
 } from '../lib/protocol';
 import {
   TelemetrySample,
@@ -40,6 +41,36 @@ export interface TouchVisualEvent {
   y: number;
   action: string;
   timestamp: number;
+}
+
+export interface NetworkBridgeInfo {
+  stationName: string;
+  lanIps: string[];
+  tcpPort: number;
+  tcpServerListening: boolean;
+}
+
+export interface ConnectedPeerSummary {
+  id: string;
+  ip: string;
+  port: number;
+  name: string;
+  connectedAt: number;
+}
+
+export interface ActiveConnectionDetails {
+  name: string;
+  ip: string;
+  port: number;
+  protocol: string;
+  mode: string;
+}
+
+export interface AdbState {
+  available: boolean;
+  serials: string[];
+  autoExecute: boolean;
+  lastError?: string;
 }
 
 export type BridgeConnectionStatus = 'disconnected' | 'connecting' | 'connected';
@@ -105,6 +136,27 @@ export function useScreencastBridge() {
   const [connectionStatus, setConnectionStatus] =
     useState<BridgeConnectionStatus>('connecting');
   const [connectionModeLabel, setConnectionModeLabel] = useState<string>('Loopback WS');
+  const [activeEndpoint, setActiveEndpoint] = useState<ActiveConnectionDetails>({
+    name: DEFAULT_DEVICES[0].name,
+    ip: DEFAULT_DEVICES[0].ip,
+    port: DEFAULT_DEVICES[0].port,
+    protocol: DEFAULT_DEVICES[0].protocol,
+    mode: 'Loopback WS',
+  });
+
+  const [networkInfo, setNetworkInfo] = useState<NetworkBridgeInfo>({
+    stationName: 'ScreenCast-Studio-PC',
+    lanIps: [],
+    tcpPort: 45454,
+    tcpServerListening: false,
+  });
+  const [incomingPeers, setIncomingPeers] = useState<ConnectedPeerSummary[]>([]);
+  const [adbState, setAdbState] = useState<AdbState>({
+    available: false,
+    serials: [],
+    autoExecute: true,
+  });
+
   const [wsOpen, setWsOpen] = useState(false);
   const [webrtcState, setWebrtcState] = useState<
     'idle' | 'negotiating' | 'connected' | 'reconnecting'
@@ -132,6 +184,13 @@ export function useScreencastBridge() {
   const rttWindowRef = useRef<number[]>([]);
   const packetLostCountRef = useRef(0);
   const packetSentCountRef = useRef(0);
+
+  const devicesRef = useRef(devices);
+  devicesRef.current = devices;
+  const activeDeviceIdRef = useRef(activeDeviceId);
+  activeDeviceIdRef.current = activeDeviceId;
+  const adbStateRef = useRef(adbState);
+  adbStateRef.current = adbState;
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -169,6 +228,65 @@ export function useScreencastBridge() {
     []
   );
 
+  const refreshAdbStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/adb/status');
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        available?: boolean;
+        serials?: string[];
+        error?: string;
+      };
+      setAdbState((prev) => ({
+        ...prev,
+        available: Boolean(data.available),
+        serials: Array.isArray(data.serials) ? data.serials : [],
+        lastError: data.error,
+      }));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshAdbStatus();
+  }, [refreshAdbStatus]);
+
+  const connectAdbWifi = useCallback(
+    async (ip: string, port = 5555) => {
+      try {
+        const res = await fetch('/api/adb/connect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ip, port }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          output?: string;
+          available?: boolean;
+          serials?: string[];
+          error?: string;
+        };
+        setAdbState((prev) => ({
+          ...prev,
+          available: Boolean(data.available ?? prev.available),
+          serials: Array.isArray(data.serials) ? data.serials : prev.serials,
+          lastError: data.error,
+        }));
+        appendLog(
+          'SYS',
+          'ADB',
+          data.output || data.error || `ADB connect ${ip}:${port}`
+        );
+        return Boolean(data.ok);
+      } catch (err) {
+        appendLog('SYS', 'ADB', err instanceof Error ? err.message : 'Error ADB');
+        return false;
+      }
+    },
+    [appendLog]
+  );
+
   const activeDevice = useMemo(
     () => devices.find((d) => d.id === activeDeviceId) ?? null,
     [devices, activeDeviceId]
@@ -191,13 +309,14 @@ export function useScreencastBridge() {
         if (disposed) return;
         setWsOpen(true);
         appendLog('SYS', 'WS', 'Puente WebSocket enlazado con el servidor local.');
-        const target = devices.find((d) => d.id === activeDeviceId);
+        const target = devicesRef.current.find((d) => d.id === activeDeviceIdRef.current);
         if (target) {
           setConnectionStatus('connecting');
           ws.send(
             JSON.stringify({
               type: 'CONNECT_TARGET',
               deviceId: target.id,
+              name: target.name,
               ip: target.ip,
               port: target.port,
               protocol: target.protocol,
@@ -224,6 +343,19 @@ export function useScreencastBridge() {
         }
         if (!msg || typeof msg.type !== 'string') return;
 
+        if (msg.type === 'BRIDGE_READY') {
+          setNetworkInfo({
+            stationName: String(msg.stationName || 'ScreenCast-Studio-PC'),
+            lanIps: Array.isArray(msg.lanIps) ? (msg.lanIps as string[]) : [],
+            tcpPort: Number(msg.tcpPort || 45454),
+            tcpServerListening: Boolean(msg.tcpServerListening),
+          });
+          if (Array.isArray(msg.peers)) {
+            setIncomingPeers(msg.peers as ConnectedPeerSummary[]);
+          }
+          return;
+        }
+
         if (msg.type === 'PONG') {
           const seq = Number(msg.seq ?? 0);
           const started = pendingPingsRef.current.get(seq);
@@ -235,30 +367,155 @@ export function useScreencastBridge() {
           return;
         }
 
+        if (msg.type === 'PEER_CONNECTED' || msg.type === 'PEER_UPDATED') {
+          if (Array.isArray(msg.peers)) {
+            setIncomingPeers(msg.peers as ConnectedPeerSummary[]);
+          }
+          const peer = msg.peer as ConnectedPeerSummary | undefined;
+          if (peer && peer.ip) {
+            setDevices((prev) => {
+              const existing = prev.find((d) => d.ip === peer.ip);
+              if (existing) {
+                return prev.map((d) =>
+                  d.id === existing.id
+                    ? { ...d, name: peer.name || d.name, status: 'online' }
+                    : d
+                );
+              }
+              const added: AndroidDevice = {
+                id: `peer-${peer.ip}`,
+                name: peer.name || `StreamSync-${peer.ip}`,
+                model: 'Android StreamSync · Enlace QR',
+                osLabel: `TCP ${peer.port}`,
+                ip: peer.ip,
+                port: 45454,
+                protocol: 'TCP_45454',
+                channel: 'TCP Direct',
+                status: 'online',
+                latencyMs: 8,
+                favorite: true,
+              };
+              setActiveDeviceId(added.id);
+              return [added, ...prev];
+            });
+            setConnectionStatus('connected');
+            const label = 'Receptor TCP :45454';
+            setConnectionModeLabel(label);
+            setActiveEndpoint({
+              name: peer.name,
+              ip: peer.ip,
+              port: peer.port,
+              protocol: 'TCP_45454',
+              mode: label,
+            });
+            appendLog(
+              'RX',
+              'PEER',
+              `Móvil conectado: ${peer.name} (${peer.ip}:${peer.port})`
+            );
+          }
+          return;
+        }
+
+        if (msg.type === 'PEER_DISCONNECTED') {
+          if (Array.isArray(msg.peers)) {
+            setIncomingPeers(msg.peers as ConnectedPeerSummary[]);
+          }
+          appendLog(
+            'SYS',
+            'PEER',
+            `Peer desconectado: ${String(msg.name || msg.ip)}:${String(msg.port || 45454)}`
+          );
+          return;
+        }
+
+        if (msg.type === 'HOST_EVENT') {
+          const rawLine = String(msg.raw || '');
+          const peerIp = String(msg.peerIp || '');
+          const peerPort = Number(msg.peerPort || 45454);
+          const peerName = String(msg.peerName || peerIp);
+          const parsed = parseIncomingHostMessage(rawLine);
+
+          if (parsed.kind === 'HELLO' && parsed.name && peerIp) {
+            setActiveEndpoint((prev) =>
+              prev.ip === peerIp ? { ...prev, name: parsed.name! } : prev
+            );
+            setDevices((prev) =>
+              prev.map((d) => (d.ip === peerIp ? { ...d, name: parsed.name! } : d))
+            );
+          }
+
+          if (parsed.packet) {
+            if (parsed.packet.type === 'NAV' || parsed.packet.type === 'DPAD') {
+              lastNavActionRef.current = {
+                label: `Móvil: ${parsed.packet.action}`,
+                at: Date.now(),
+              };
+            } else if (parsed.packet.type === 'TOUCH') {
+              remoteCursorRef.current = { x: parsed.packet.x, y: parsed.packet.y };
+            }
+          }
+
+          appendLog(
+            'RX',
+            'HOST',
+            `${peerName} (${peerIp}:${peerPort}) → ${parsed.summary || rawLine}`
+          );
+          return;
+        }
+
         if (msg.type === 'TARGET_CONNECTED') {
           setConnectionStatus('connected');
           const mode = String(msg.mode || 'loopback');
-          setConnectionModeLabel(
+          const modeText =
             mode === 'tcp-direct'
               ? 'TCP 45454 Directo'
-              : mode === 'ws-relay'
-                ? 'WebSocket Host'
-                : 'Loopback Studio'
-          );
-          appendLog('RX', 'CONN', `Conectado a ${String(msg.ip)}:${String(msg.port)} (${mode})`);
+              : mode === 'tcp-incoming'
+                ? 'Receptor TCP :45454'
+                : mode === 'ws-relay'
+                  ? 'WebSocket Host'
+                  : 'Loopback Studio';
+          const ip = String(msg.ip || '127.0.0.1');
+          const port = Number(msg.port || 45454);
+          const name = String(msg.name || ip);
+
+          setConnectionModeLabel(modeText);
+          setActiveEndpoint({
+            name,
+            ip,
+            port,
+            protocol: String(msg.protocol || 'TCP_45454'),
+            mode: modeText,
+          });
+          appendLog('RX', 'CONN', `Conectado a ${name} [${ip}:${port}] (${modeText})`);
           return;
         }
 
         if (msg.type === 'TARGET_FALLBACK') {
           setConnectionStatus('connected');
-          setConnectionModeLabel('Vista Previa Local');
+          const modeText = 'Vista Previa Local';
+          const ip = String(msg.ip || '127.0.0.1');
+          const port = Number(msg.port || 45454);
+          const name = String(msg.name || ip);
+          setConnectionModeLabel(modeText);
+          setActiveEndpoint({
+            name,
+            ip,
+            port,
+            protocol: 'LOCAL_PREVIEW',
+            mode: modeText,
+          });
           appendLog('SYS', 'TCP', String(msg.reason || 'Modo vista previa activo'));
           return;
         }
 
         if (msg.type === 'TARGET_DISCONNECTED') {
           setConnectionStatus('disconnected');
-          appendLog('SYS', 'DISC', `Sesión cerrada con ${String(msg.ip)}`);
+          appendLog(
+            'SYS',
+            'DISC',
+            `Sesión cerrada con ${String(msg.name || msg.ip)}:${String(msg.port || 45454)}`
+          );
           return;
         }
 
@@ -285,7 +542,7 @@ export function useScreencastBridge() {
               ws.send(
                 JSON.stringify({
                   type: 'WEBRTC_ICE',
-                  sessionId: activeDeviceId || 'android-host',
+                  sessionId: activeDeviceIdRef.current || 'android-host',
                   candidate: iceEvent.candidate.candidate,
                   sdpMid: iceEvent.candidate.sdpMid,
                   sdpMLineIndex: iceEvent.candidate.sdpMLineIndex,
@@ -317,7 +574,7 @@ export function useScreencastBridge() {
                 ws.send(
                   JSON.stringify({
                     type: 'WEBRTC_ANSWER',
-                    sessionId: activeDeviceId || 'android-host',
+                    sessionId: activeDeviceIdRef.current || 'android-host',
                     sdp: answer.sdp,
                   })
                 );
@@ -368,7 +625,6 @@ export function useScreencastBridge() {
     const timer = window.setInterval(() => {
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN && connectionStatus === 'connected') {
-        // Count any stale unanswered pings > 2s old
         const nowPerf = performance.now();
         for (const [seq, sentAt] of pendingPingsRef.current.entries()) {
           if (nowPerf - sentAt > 2000) {
@@ -454,6 +710,27 @@ export function useScreencastBridge() {
         ws.send(JSON.stringify(packet));
       }
 
+      // If ADB device is connected and autoExecute enabled, mirror action directly to Android OS
+      const adb = adbStateRef.current;
+      if (
+        adb.autoExecute &&
+        adb.serials.length > 0 &&
+        (packet.type === 'NAV' ||
+          packet.type === 'DPAD' ||
+          packet.type === 'KEY' ||
+          packet.type === 'TEXT' ||
+          (packet.type === 'TOUCH' && packet.action !== 'MOVE' && packet.action !== 'DOWN'))
+      ) {
+        void fetch('/api/adb/exec', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            packet,
+            serial: adb.serials[0],
+          }),
+        }).catch(() => {});
+      }
+
       if (packet.type !== 'TOUCH' || packet.action !== 'MOVE') {
         const summary =
           packet.type === 'TOUCH'
@@ -474,33 +751,45 @@ export function useScreencastBridge() {
     [appendLog]
   );
 
-  const connectToDevice = useCallback(
-    (device: AndroidDevice) => {
-      setActiveDeviceId(device.id);
-      setConnectionStatus('connecting');
-      rttWindowRef.current = [];
-      packetLostCountRef.current = 0;
-      packetSentCountRef.current = 0;
+  const connectToDevice = useCallback((device: AndroidDevice) => {
+    setActiveDeviceId(device.id);
+    setConnectionStatus('connecting');
+    setActiveEndpoint({
+      name: device.name,
+      ip: device.ip,
+      port: device.port,
+      protocol: device.protocol,
+      mode: 'Conectando...',
+    });
+    rttWindowRef.current = [];
+    packetLostCountRef.current = 0;
+    packetSentCountRef.current = 0;
 
-      const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(
-          JSON.stringify({
-            type: 'CONNECT_TARGET',
-            deviceId: device.id,
-            ip: device.ip,
-            port: device.port,
-            protocol: device.protocol,
-            isVirtualLoopback: Boolean(device.isVirtualLoopback),
-          })
-        );
-      } else {
-        setConnectionStatus('connected');
-        setConnectionModeLabel('Loopback Local');
-      }
-    },
-    []
-  );
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(
+        JSON.stringify({
+          type: 'CONNECT_TARGET',
+          deviceId: device.id,
+          name: device.name,
+          ip: device.ip,
+          port: device.port,
+          protocol: device.protocol,
+          isVirtualLoopback: Boolean(device.isVirtualLoopback),
+        })
+      );
+    } else {
+      setConnectionStatus('connected');
+      setConnectionModeLabel('Loopback Local');
+      setActiveEndpoint({
+        name: device.name,
+        ip: device.ip,
+        port: device.port,
+        protocol: device.protocol,
+        mode: 'Loopback Local',
+      });
+    }
+  }, []);
 
   const disconnectDevice = useCallback(() => {
     const ws = wsRef.current;
@@ -515,7 +804,13 @@ export function useScreencastBridge() {
       ...device,
       id: `dev-${Date.now().toString(36)}`,
     };
-    setDevices((prev) => [created, ...prev]);
+    setDevices((prev) => {
+      const existing = prev.find((d) => d.ip === created.ip && d.port === created.port);
+      if (existing) {
+        return prev.map((d) => (d.id === existing.id ? { ...d, name: created.name } : d));
+      }
+      return [created, ...prev];
+    });
     return created;
   }, []);
 
@@ -617,7 +912,10 @@ export function useScreencastBridge() {
           ? 'video/webm'
           : '';
       const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: settings.video.bitrateMbps * 1_000_000 })
+        ? new MediaRecorder(stream, {
+            mimeType,
+            videoBitsPerSecond: settings.video.bitrateMbps * 1_000_000,
+          })
         : new MediaRecorder(stream);
 
       recordedChunksRef.current = [];
@@ -653,7 +951,11 @@ export function useScreencastBridge() {
           },
           ...prev,
         ]);
-        appendLog('SYS', 'REC', `Grabación guardada (${durationSec}s · ${Math.round(blob.size / 1024)} KB)`);
+        appendLog(
+          'SYS',
+          'REC',
+          `Grabación guardada (${durationSec}s · ${Math.round(blob.size / 1024)} KB)`
+        );
       };
 
       recorder.start(250);
@@ -734,6 +1036,14 @@ export function useScreencastBridge() {
     devices,
     activeDevice,
     activeDeviceId,
+    activeEndpoint,
+    networkInfo,
+    incomingPeers,
+    adbState,
+    setAdbAutoExecute: (enabled: boolean) =>
+      setAdbState((prev) => ({ ...prev, autoExecute: enabled })),
+    refreshAdbStatus,
+    connectAdbWifi,
     connectionStatus,
     connectionModeLabel,
     wsOpen,

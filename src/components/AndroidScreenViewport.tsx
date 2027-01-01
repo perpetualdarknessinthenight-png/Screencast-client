@@ -18,10 +18,17 @@ import {
   VideoResolution,
   clampNormalized,
 } from '../lib/protocol';
-import { BridgeConnectionStatus, TouchVisualEvent } from '../hooks/useScreencastBridge';
+import {
+  ActiveConnectionDetails,
+  AdbState,
+  BridgeConnectionStatus,
+  TouchVisualEvent,
+} from '../hooks/useScreencastBridge';
 
 interface AndroidScreenViewportProps {
   device: AndroidDevice | null;
+  activeEndpoint: ActiveConnectionDetails;
+  adbState: AdbState;
   connectionStatus: BridgeConnectionStatus;
   connectionModeLabel: string;
   webrtcState: 'idle' | 'negotiating' | 'connected' | 'reconnecting';
@@ -51,6 +58,8 @@ interface AndroidScreenViewportProps {
 
 export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
   device,
+  activeEndpoint,
+  adbState,
   connectionStatus,
   connectionModeLabel,
   webrtcState,
@@ -83,12 +92,12 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
   const activeAppRef = useRef<'home' | 'gallery' | 'player' | 'notes'>('home');
   const scrollOffsetRef = useRef(0);
 
-  // Latest props in ref so animation loop mounts once without tearing down canvas
   const propsRef = useRef({
     connectionStatus,
     videoConfig,
     showRemoteCursor,
     device,
+    activeEndpoint,
     landscape,
     fpsReal,
     rttMs,
@@ -98,6 +107,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
     videoConfig,
     showRemoteCursor,
     device,
+    activeEndpoint,
     landscape,
     fpsReal,
     rttMs,
@@ -121,6 +131,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
         videoConfig: vid,
         showRemoteCursor: cursorVisible,
         device: activeDev,
+        activeEndpoint: endpoint,
         landscape: isLandscape,
         fpsReal: currentFps,
         rttMs: currentRtt,
@@ -137,7 +148,6 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
         canvas.height = targetH;
       }
 
-      // Draw external streamed frame if an Android Kotlin host is pushing live images
       const extUrl = externalFrameUrlRef.current;
       if (extUrl && extUrl !== loadedUrl) {
         loadedUrl = extUrl;
@@ -145,7 +155,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
       }
 
       if (status !== 'connected' || !activeDev) {
-        ctx.fillStyle = '#070B14';
+        ctx.fillStyle = '#04070F';
         ctx.fillRect(0, 0, targetW, targetH);
         ctx.strokeStyle = '#1E293B';
         ctx.lineWidth = 1;
@@ -156,14 +166,13 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
         ctx.fillText('Transmisión en espera', targetW / 2, targetH / 2 - 12);
         ctx.fillStyle = '#64748B';
         ctx.font = '400 12px "DM Sans", sans-serif';
-        ctx.fillText('Selecciona o reconecta un dispositivo Android', targetW / 2, targetH / 2 + 12);
+        ctx.fillText('Empareja vía QR StreamSync o IP manual', targetW / 2, targetH / 2 + 12);
         return;
       }
 
       if (extUrl && loadedExternalImg.complete && loadedExternalImg.naturalWidth > 0) {
         ctx.drawImage(loadedExternalImg, 0, 0, targetW, targetH);
       } else {
-        // Render interactive HyperOS / Android Loopback screen (Neon Obsidian)
         const bgGrad = ctx.createLinearGradient(0, 0, 0, targetH);
         bgGrad.addColorStop(0, '#060C1A');
         bgGrad.addColorStop(0.55, '#040812');
@@ -171,7 +180,6 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
         ctx.fillStyle = bgGrad;
         ctx.fillRect(0, 0, targetW, targetH);
 
-        // Subtle neon wallpaper grid
         ctx.strokeStyle = 'rgba(34, 211, 238, 0.065)';
         ctx.lineWidth = 1;
         for (let gx = 0; gx < targetW; gx += 32) {
@@ -187,7 +195,6 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
           ctx.stroke();
         }
 
-        // Android Status bar
         const dateStr = new Date().toLocaleTimeString('es-ES', {
           hour: '2-digit',
           minute: '2-digit',
@@ -197,18 +204,17 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
         ctx.textAlign = 'left';
         ctx.fillText(dateStr, 20, 26);
 
-        // HyperIsland Dynamic Pill at top center
         const islandW = 166;
         const islandX = (targetW - islandW) / 2;
         ctx.fillStyle = '#03060C';
         ctx.beginPath();
         ctx.roundRect(islandX, 11, islandW, 24, 12);
         ctx.fill();
-        ctx.strokeStyle = '#1E293B';
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.35)';
         ctx.lineWidth = 1;
         ctx.stroke();
 
-        ctx.fillStyle = '#38BDF8';
+        ctx.fillStyle = '#22D3EE';
         ctx.beginPath();
         ctx.arc(islandX + 16, 23, 3.5, 0, Math.PI * 2);
         ctx.fill();
@@ -221,40 +227,34 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
         ctx.textAlign = 'right';
         ctx.fillText(`${activeDev.batteryPct ?? 84}%`, targetW - 20, 26);
 
-        // Header card inside virtual Android screen
         const pad = 20;
         const cardW = targetW - pad * 2;
-        ctx.fillStyle = '#111A2E';
+        ctx.fillStyle = '#091124';
         ctx.beginPath();
         ctx.roundRect(pad, 54, cardW, 88, 14);
         ctx.fill();
-        ctx.strokeStyle = '#1E2D4A';
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.25)';
         ctx.stroke();
 
         ctx.fillStyle = '#F8FAFC';
         ctx.textAlign = 'left';
-        ctx.font = '600 15px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText(activeDev.name, pad + 16, 82);
-        ctx.fillStyle = '#38BDF8';
+        ctx.font = '600 14.5px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(endpoint.name || activeDev.name, pad + 16, 80);
+        ctx.fillStyle = '#22D3EE';
         ctx.font = '500 11.5px "JetBrains Mono", monospace';
-        ctx.fillText(
-          `${vid.resolution} · ${vid.codec} · ${vid.bitrateMbps} Mbps`,
-          pad + 16,
-          104
-        );
+        ctx.fillText(`${endpoint.ip}:${endpoint.port} · ${endpoint.mode}`, pad + 16, 102);
         ctx.fillStyle = '#64748B';
         ctx.font = '400 11px "DM Sans", sans-serif';
         ctx.fillText(
-          `Pantalla activa: ${activeAppRef.current.toUpperCase()} · Desliza o toca para interactuar`,
+          `${vid.resolution} · ${vid.codec} · Activo: ${activeAppRef.current.toUpperCase()}`,
           pad + 16,
-          126
+          124
         );
 
-        // Interactive App Tiles in Android viewport
         const apps: Array<{ id: 'home' | 'gallery' | 'player' | 'notes'; title: string; sub: string; accent: string }> = [
-          { id: 'home', title: 'ScreenCast', sub: 'NSD & TCP 45454', accent: '#38BDF8' },
-          { id: 'gallery', title: 'Galería HDR', sub: 'Vista de baja latencia', accent: '#60A5FA' },
-          { id: 'player', title: 'Reproductor', sub: 'Audio Sync 0 ms', accent: '#34D399' },
+          { id: 'home', title: 'StreamSync', sub: `TCP ${endpoint.port}`, accent: '#22D3EE' },
+          { id: 'gallery', title: 'Galería HDR', sub: 'Baja latencia', accent: '#60A5FA' },
+          { id: 'player', title: 'Reproductor', sub: 'Audio Sync', accent: '#34D399' },
           { id: 'notes', title: 'Notas / Input', sub: 'Teclado remoto', accent: '#FBBF24' },
         ];
 
@@ -271,11 +271,11 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
           const ty = startY + row * (tileH + gap);
           const isSelected = activeAppRef.current === app.id;
 
-          ctx.fillStyle = isSelected ? '#162542' : '#0E1729';
+          ctx.fillStyle = isSelected ? '#0F1E3A' : '#081020';
           ctx.beginPath();
           ctx.roundRect(tx, ty, tileW, tileH, 12);
           ctx.fill();
-          ctx.strokeStyle = isSelected ? '#38BDF8' : '#1E293B';
+          ctx.strokeStyle = isSelected ? '#22D3EE' : '#1E293B';
           ctx.lineWidth = isSelected ? 1.5 : 1;
           ctx.stroke();
 
@@ -294,21 +294,20 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
           ctx.fillText(app.sub, tx + 12, ty + 76);
         });
 
-        // Live animated waveform / frame-pacing strip (proves 60fps smooth motion)
         const waveY = isLandscape ? 276 : 388 + scrollOffsetRef.current;
         if (waveY < targetH - 70) {
-          ctx.fillStyle = '#0E1729';
+          ctx.fillStyle = '#081020';
           ctx.beginPath();
           ctx.roundRect(pad, waveY, cardW, 120, 12);
           ctx.fill();
-          ctx.strokeStyle = '#1E293B';
+          ctx.strokeStyle = 'rgba(34, 211, 238, 0.2)';
           ctx.stroke();
 
           ctx.fillStyle = '#94A3B8';
           ctx.font = '500 11px "JetBrains Mono", monospace';
           ctx.fillText('SEÑAL DE VIDEO EN TIEMPO REAL', pad + 14, waveY + 24);
 
-          ctx.strokeStyle = '#38BDF8';
+          ctx.strokeStyle = '#22D3EE';
           ctx.lineWidth = 2;
           ctx.beginPath();
           const phase = now * 0.004;
@@ -327,14 +326,13 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
           }
         }
 
-        // Last Navigation / DPad toast inside Android viewport
         const nav = lastNavActionRef.current;
         if (nav && now - nav.at < 2600) {
           ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
           ctx.beginPath();
           ctx.roundRect(targetW / 2 - 96, targetH - 86, 192, 32, 8);
           ctx.fill();
-          ctx.strokeStyle = '#38BDF8';
+          ctx.strokeStyle = '#22D3EE';
           ctx.stroke();
           ctx.fillStyle = '#E0F2FE';
           ctx.font = '500 11px "JetBrains Mono", monospace';
@@ -342,14 +340,12 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
           ctx.fillText(nav.label, targetW / 2, targetH - 66);
         }
 
-        // Android gesture bar
         ctx.fillStyle = '#475569';
         ctx.beginPath();
         ctx.roundRect(targetW / 2 - 48, targetH - 16, 96, 4, 2);
         ctx.fill();
       }
 
-      // Touch ripples
       const nowEpoch = Date.now();
       const events = touchEventsRef.current;
       for (const ev of events) {
@@ -358,22 +354,21 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
         const progress = age / 650;
         const cx = ev.x * targetW;
         const cy = ev.y * targetH;
-        ctx.strokeStyle = `rgba(56, 189, 248, ${1 - progress})`;
+        ctx.strokeStyle = `rgba(34, 211, 238, ${1 - progress})`;
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.arc(cx, cy, 8 + progress * 24, 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Received remote cursor overlay
       if (cursorVisible) {
         const rx = remoteCursorRef.current.x * targetW;
         const ry = remoteCursorRef.current.y * targetH;
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.fillStyle = 'rgba(34, 211, 238, 0.22)';
         ctx.beginPath();
         ctx.arc(rx, ry, 14, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = '#38BDF8';
+        ctx.fillStyle = '#22D3EE';
         ctx.beginPath();
         ctx.arc(rx, ry, 4.5, 0, Math.PI * 2);
         ctx.fill();
@@ -404,7 +399,6 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
     isPointerDownRef.current = true;
     const { x, y } = mapPointerToNormalized(e);
 
-    // Hit-test virtual app tiles in loopback mode so clicking them switches active app
     if (y > 0.2 && y < 0.5) {
       if (x < 0.5 && y < 0.35) activeAppRef.current = 'home';
       else if (x >= 0.5 && y < 0.35) activeAppRef.current = 'gallery';
@@ -495,11 +489,10 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
           />
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-100 truncate">
-              {device ? device.name : 'Sin dispositivo activo'}
+              {activeEndpoint.name || device?.name || 'Sin dispositivo activo'}
             </h2>
-            <p className="text-[11px] text-cyan-300/75 font-mono tabular-nums truncate">
-              {connectionModeLabel} · {videoConfig.resolution} · {fpsReal || videoConfig.fps} fps ·{' '}
-              {rttMs > 0 ? `${rttMs} ms` : '--'}
+            <p className="text-[11px] text-cyan-300/80 font-mono tabular-nums truncate">
+              IP {activeEndpoint.ip} · Port {activeEndpoint.port} · {connectionModeLabel}
             </p>
           </div>
         </div>
@@ -567,6 +560,28 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
           >
             {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
+        </div>
+      </div>
+
+      {/* Precise Connection Identity Strip: Name, IP, Port, Transport & ADB Status */}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2 border-b border-cyan-500/15 bg-[#04070F] text-[11px] font-mono">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-slate-500 shrink-0">Nombre:</span>
+          <span className="text-slate-100 font-semibold truncate">{activeEndpoint.name}</span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-slate-500">IP:</span>
+          <span className="text-cyan-300">{activeEndpoint.ip}</span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-slate-500">Puerto:</span>
+          <span className="text-cyan-300">{activeEndpoint.port}</span>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-slate-500">Ejecución:</span>
+          <span className={adbState.serials.length > 0 ? 'text-emerald-400' : 'text-amber-300/90'}>
+            {adbState.serials.length > 0 ? 'ADB Activo' : 'Accesibilidad Móvil'}
+          </span>
         </div>
       </div>
 

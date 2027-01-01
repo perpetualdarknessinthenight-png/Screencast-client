@@ -27,12 +27,14 @@ import {
 interface RemoteControlDockProps {
   sensitivity: number;
   connected: boolean;
+  endpointLabel?: string;
   onSendPacket: (packet: ControlPacket) => void;
 }
 
 export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
   sensitivity,
   connected,
+  endpointLabel,
   onSendPacket,
 }) => {
   const [mode, setMode] = useState<'trackpad' | 'dpad'>('trackpad');
@@ -132,8 +134,8 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold text-white">Control remoto interactivo</h2>
-          <p className="text-xs text-cyan-300/75 font-mono">
-            Sensibilidad {sensitivity.toFixed(1)}x · TCP 45454
+          <p className="text-xs text-cyan-300/80 font-mono truncate max-w-[260px]">
+            {endpointLabel || `Sensibilidad ${sensitivity.toFixed(1)}x · TCP 45454`}
           </p>
         </div>
         <button
