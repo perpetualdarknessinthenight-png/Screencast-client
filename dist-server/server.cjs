@@ -32566,6 +32566,11 @@ var SDK_BUNDLE_FILES = [
 ];
 
 // src/lib/protocol.ts
+function clampNormalized(value) {
+  if (!Number.isFinite(value)) return 0.5;
+  const clamped = Math.max(0, Math.min(1, value));
+  return Math.round(clamped * 1e4) / 1e4;
+}
 function validateDeviceAddress(ip, port) {
   const trimmed = ip.trim();
   if (!trimmed) {
@@ -32620,10 +32625,145 @@ function buildJsonQrPairingPayload(host, port, deviceName, wsUrl) {
     wsUrl
   });
 }
+function toStreamSyncWireJson(packet) {
+  switch (packet.type) {
+    case "TOUCH": {
+      const nx = clampNormalized(packet.x);
+      const ny = clampNormalized(packet.y);
+      if (packet.action === "MOVE") {
+        return [
+          JSON.stringify({
+            type: "TOUCH_MOVE",
+            dx: packet.dx ?? 0,
+            dy: packet.dy ?? 0,
+            nx,
+            ny
+          }) + "\n"
+        ];
+      }
+      if (packet.action === "TAP") {
+        return [JSON.stringify({ type: "TAP", nx, ny }) + "\n"];
+      }
+      if (packet.action === "DOUBLE_TAP") {
+        return [JSON.stringify({ type: "DOUBLE_TAP", nx, ny }) + "\n"];
+      }
+      if (packet.action === "RIGHT_CLICK") {
+        return [JSON.stringify({ type: "RIGHT_CLICK", nx, ny }) + "\n"];
+      }
+      if (packet.action === "SCROLL") {
+        const clampedDy = Math.max(-500, Math.min(500, Math.round(packet.dy ?? 0)));
+        return [JSON.stringify({ type: "SCROLL", dy: clampedDy }) + "\n"];
+      }
+      return [];
+    }
+    case "NAV": {
+      if (packet.action === "VOL_UP" || packet.action === "VOL_DOWN") {
+        return [JSON.stringify({ type: "MEDIA", action: packet.action }) + "\n"];
+      }
+      if (packet.action === "RECENTS" || packet.action === "MENU") {
+        return [JSON.stringify({ type: "NAV", action: "MENU" }) + "\n"];
+      }
+      if (packet.action === "BACK" || packet.action === "HOME") {
+        return [JSON.stringify({ type: "NAV", action: packet.action }) + "\n"];
+      }
+      return [JSON.stringify({ type: "NAV", action: packet.action }) + "\n"];
+    }
+    case "DPAD": {
+      if (packet.action === "PLAY_PAUSE") {
+        return [JSON.stringify({ type: "MEDIA", action: "PLAY_PAUSE" }) + "\n"];
+      }
+      const mappedAction = packet.action === "CENTER" ? "DPAD_OK" : `DPAD_${packet.action}`;
+      return [JSON.stringify({ type: "NAV", action: mappedAction }) + "\n"];
+    }
+    case "MEDIA": {
+      return [JSON.stringify({ type: "MEDIA", action: packet.action }) + "\n"];
+    }
+    case "KEY": {
+      const upper = packet.key.toUpperCase();
+      const key = upper === "ESPACIO" ? "SPACE" : upper === "BORRAR" ? "BACKSPACE" : upper;
+      return [JSON.stringify({ type: "KEY", key: key.slice(0, 32) }) + "\n"];
+    }
+    case "TEXT": {
+      return [JSON.stringify({ type: "TEXT", text: packet.text.slice(0, 500) }) + "\n"];
+    }
+    case "CLIPBOARD": {
+      return [JSON.stringify({ type: "TEXT", text: packet.content.slice(0, 500) }) + "\n"];
+    }
+    case "PING": {
+      return [JSON.stringify({ type: "PING", ts: packet.sentAt || Date.now() }) + "\n"];
+    }
+    case "QUALITY":
+    default:
+      return [];
+  }
+}
 function parseIncomingHostMessage(raw) {
   const trimmed = raw.trim();
   if (!trimmed) {
     return { kind: "TEXT_CMD", summary: "" };
+  }
+  try {
+    const obj = JSON.parse(trimmed);
+    if (obj && typeof obj === "object" && typeof obj.type === "string") {
+      const type = obj.type;
+      const now2 = Date.now();
+      if (type === "TOUCH_MOVE") {
+        const nx = clampNormalized(Number(obj.nx ?? 0.5));
+        const ny = clampNormalized(Number(obj.ny ?? 0.5));
+        return {
+          kind: "PACKET",
+          summary: `MOVE (${nx.toFixed(2)}, ${ny.toFixed(2)})`,
+          packet: {
+            type: "TOUCH",
+            action: "MOVE",
+            x: nx,
+            y: ny,
+            dx: Number(obj.dx ?? 0),
+            dy: Number(obj.dy ?? 0),
+            timestamp: now2
+          }
+        };
+      }
+      if (type === "TAP" || type === "DOUBLE_TAP" || type === "RIGHT_CLICK") {
+        const nx = clampNormalized(Number(obj.nx ?? 0.5));
+        const ny = clampNormalized(Number(obj.ny ?? 0.5));
+        return {
+          kind: "PACKET",
+          summary: `${type} (${nx.toFixed(2)}, ${ny.toFixed(2)})`,
+          packet: {
+            type: "TOUCH",
+            action: type,
+            x: nx,
+            y: ny,
+            timestamp: now2
+          }
+        };
+      }
+      if (type === "SCROLL") {
+        const dy = Number(obj.dy ?? 0);
+        return {
+          kind: "PACKET",
+          summary: dy >= 0 ? `SCROLL \u2193 ${Math.round(dy)}` : `SCROLL \u2191 ${Math.round(-dy)}`,
+          packet: { type: "TOUCH", action: "SCROLL", x: 0.5, y: 0.5, dx: 0, dy, timestamp: now2 }
+        };
+      }
+      if (type === "MEDIA") {
+        const action = String(obj.action ?? "PLAY_PAUSE").toUpperCase();
+        return {
+          kind: "PACKET",
+          summary: `MEDIA ${action}`,
+          packet: { type: "MEDIA", action, timestamp: now2 }
+        };
+      }
+      if (type === "PING" || type === "PONG") {
+        return {
+          kind: "PACKET",
+          summary: type,
+          packet: { type: "PING", seq: 0, sentAt: Number(obj.ts ?? now2) }
+        };
+      }
+    }
+  } catch {
   }
   const packet = parseKotlinPacket(trimmed);
   if (packet) {
@@ -32754,6 +32894,68 @@ var DEFAULT_DEVICES = [
     favorite: false
   }
 ];
+
+// src/lib/streamSyncFraming.ts
+var STREAMSYNC_FRAME_AUDIO_PCM = 1;
+var STREAMSYNC_FRAME_VIDEO_JPEG = 2;
+var STREAMSYNC_FRAME_FILE = 3;
+var STREAMSYNC_MAX_PAYLOAD_BYTES = 16 * 1024 * 1024;
+function parseStreamSyncFilePayload(payload) {
+  if (payload.length < 4) return null;
+  const nameLen = payload.readUInt32BE(0);
+  if (nameLen <= 0 || nameLen > 512 || 4 + nameLen > payload.length) return null;
+  const rawName = payload.subarray(4, 4 + nameLen).toString("utf8");
+  const safeName = rawName.replace(/[\\/:"*?<>|\u0000-\u001f]+/g, "_").trim() || "StreamSync_File.bin";
+  return {
+    fileName: safeName,
+    data: payload.subarray(4 + nameLen)
+  };
+}
+var StreamSyncStreamDemuxer = class {
+  constructor() {
+    this.buffer = Buffer.alloc(0);
+  }
+  push(chunk) {
+    if (chunk.length === 0) return [];
+    this.buffer = this.buffer.length === 0 ? Buffer.from(chunk) : Buffer.concat([this.buffer, chunk]);
+    const out = [];
+    while (this.buffer.length > 0) {
+      const looksBinaryHeader = this.buffer[0] === 0 && this.buffer[1] === 0 && this.buffer[2] === 0 && (this.buffer[3] === STREAMSYNC_FRAME_AUDIO_PCM || this.buffer[3] === STREAMSYNC_FRAME_VIDEO_JPEG || this.buffer[3] === STREAMSYNC_FRAME_FILE);
+      if (looksBinaryHeader) {
+        if (this.buffer.length < 8) break;
+        const dataType = this.buffer[3];
+        const dataLen = this.buffer.readUInt32BE(4);
+        if (dataLen <= 0 || dataLen > STREAMSYNC_MAX_PAYLOAD_BYTES) {
+          this.buffer = this.buffer.subarray(1);
+          continue;
+        }
+        const totalSize = 8 + dataLen;
+        if (this.buffer.length < totalSize) break;
+        const payload = Buffer.from(this.buffer.subarray(8, totalSize));
+        this.buffer = this.buffer.subarray(totalSize);
+        out.push({ kind: "binary", dataType, payload });
+        continue;
+      }
+      const nlIdx = this.buffer.indexOf(10);
+      if (nlIdx !== -1) {
+        const line = this.buffer.subarray(0, nlIdx).toString("utf8").trim();
+        this.buffer = this.buffer.subarray(nlIdx + 1);
+        if (line.length > 0) {
+          out.push({ kind: "line", text: line });
+        }
+        continue;
+      }
+      if (this.buffer.length > 64 * 1024) {
+        this.buffer = Buffer.alloc(0);
+      }
+      break;
+    }
+    return out;
+  }
+  reset() {
+    this.buffer = Buffer.alloc(0);
+  }
+};
 
 // src/lib/webrtc.ts
 function isWebRtcSignalMessage(raw) {
@@ -33026,11 +33228,28 @@ async function startServer() {
   const viewerClients = /* @__PURE__ */ new Set();
   const tcpPeers = /* @__PURE__ */ new Map();
   let tcpServerListening = false;
+  const receivedFilesDir = import_node_path.default.join(import_node_os.default.tmpdir(), "screencast-received-files");
+  const ensureReceivedDir = () => {
+    if (!import_node_fs.default.existsSync(receivedFilesDir)) {
+      import_node_fs.default.mkdirSync(receivedFilesDir, { recursive: true });
+    }
+  };
   const broadcastToViewers = (payload) => {
     const serialized = JSON.stringify(payload);
     for (const client of viewerClients) {
       if (client.readyState === import_websocket.default.OPEN) {
         client.send(serialized);
+      }
+    }
+  };
+  const broadcastBinaryToViewers = (tag, payload) => {
+    if (viewerClients.size === 0) return;
+    const tagged = Buffer.allocUnsafe(1 + payload.length);
+    tagged[0] = tag;
+    payload.copy(tagged, 1);
+    for (const client of viewerClients) {
+      if (client.readyState === import_websocket.default.OPEN) {
+        client.send(tagged, { binary: true });
       }
     }
   };
@@ -33041,6 +33260,85 @@ async function startServer() {
     name: p.name,
     connectedAt: p.connectedAt
   }));
+  const handleBinaryFrame = (peerIp, peerPort, peerName, dataType, payload) => {
+    if (dataType === STREAMSYNC_FRAME_VIDEO_JPEG) {
+      broadcastBinaryToViewers(2, payload);
+      return;
+    }
+    if (dataType === STREAMSYNC_FRAME_AUDIO_PCM) {
+      broadcastBinaryToViewers(1, payload);
+      return;
+    }
+    if (dataType === STREAMSYNC_FRAME_FILE) {
+      const parsedFile = parseStreamSyncFilePayload(payload);
+      if (!parsedFile) return;
+      try {
+        ensureReceivedDir();
+        const storedName = `${Date.now()}-${parsedFile.fileName}`;
+        import_node_fs.default.writeFileSync(import_node_path.default.join(receivedFilesDir, storedName), parsedFile.data);
+        broadcastToViewers({
+          type: "FILE_RECEIVED",
+          peerIp,
+          peerPort,
+          peerName,
+          fileName: parsedFile.fileName,
+          storedName,
+          sizeBytes: parsedFile.data.length,
+          downloadUrl: `/api/received-files/${encodeURIComponent(storedName)}`,
+          timestamp: Date.now()
+        });
+      } catch (err) {
+        console.warn("No se pudo guardar archivo recibido:", err);
+      }
+    }
+  };
+  const handleIncomingJsonLine = (socket, peerIp, peerPort, peerName, line, onNameUpdate) => {
+    try {
+      const rawObj = JSON.parse(line);
+      if (rawObj && rawObj.type === "PING" && !socket.destroyed) {
+        socket.write(`${JSON.stringify({ type: "PONG", ts: rawObj.ts ?? Date.now() })}
+`);
+        return;
+      }
+      if (rawObj && rawObj.type === "PONG") {
+        const ts = Number(rawObj.ts ?? 0);
+        if (ts > 0) {
+          broadcastToViewers({
+            type: "HOST_PONG",
+            peerIp,
+            peerPort,
+            peerName,
+            rttMs: Math.max(1, Date.now() - ts),
+            timestamp: Date.now()
+          });
+        }
+        return;
+      }
+    } catch {
+    }
+    const parsed = parseIncomingHostMessage(line);
+    if (parsed.kind === "HELLO" && parsed.name && onNameUpdate) {
+      onNameUpdate(parsed.name);
+    }
+    broadcastToViewers({
+      type: "HOST_EVENT",
+      peerIp,
+      peerPort,
+      peerName,
+      raw: line,
+      parsed,
+      timestamp: Date.now()
+    });
+  };
+  app.get("/api/received-files/:name", (req, res) => {
+    const safeBase = import_node_path.default.basename(String(req.params.name || ""));
+    const fullPath = import_node_path.default.join(receivedFilesDir, safeBase);
+    if (!safeBase || !import_node_fs.default.existsSync(fullPath)) {
+      res.status(404).json({ error: "Archivo no encontrado" });
+      return;
+    }
+    res.download(fullPath, safeBase);
+  });
   const tcpControlServer = import_node_net.default.createServer((socket) => {
     socket.setNoDelay(true);
     const ip = normalizeRemoteIp(socket.remoteAddress);
@@ -33055,7 +33353,7 @@ async function startServer() {
       socket
     };
     tcpPeers.set(peerId, peer);
-    socket.write(`HELLO ${stationName}
+    socket.write(`${JSON.stringify({ type: "PING", ts: Date.now() })}
 `);
     broadcastToViewers({
       type: "PEER_CONNECTED",
@@ -33063,36 +33361,27 @@ async function startServer() {
       peers: getPublicPeers(),
       timestamp: Date.now()
     });
-    let buffer = "";
+    const demuxer = new StreamSyncStreamDemuxer();
     socket.on("data", (chunk) => {
-      buffer += chunk.toString("utf8");
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        const parsed = parseIncomingHostMessage(trimmed);
-        if (parsed.kind === "HELLO" && parsed.name) {
-          peer.name = parsed.name;
-          broadcastToViewers({
-            type: "PEER_UPDATED",
-            peer: { id: peer.id, ip: peer.ip, port: peer.port, name: peer.name, connectedAt: peer.connectedAt },
-            peers: getPublicPeers(),
-            timestamp: Date.now()
+      const items = demuxer.push(chunk);
+      for (const item of items) {
+        if (item.kind === "binary") {
+          handleBinaryFrame(peer.ip, peer.port, peer.name, item.dataType, item.payload);
+        } else {
+          handleIncomingJsonLine(socket, peer.ip, peer.port, peer.name, item.text, (newName) => {
+            peer.name = newName;
+            broadcastToViewers({
+              type: "PEER_UPDATED",
+              peer: { id: peer.id, ip: peer.ip, port: peer.port, name: peer.name, connectedAt: peer.connectedAt },
+              peers: getPublicPeers(),
+              timestamp: Date.now()
+            });
           });
         }
-        broadcastToViewers({
-          type: "HOST_EVENT",
-          peerIp: peer.ip,
-          peerPort: peer.port,
-          peerName: peer.name,
-          raw: trimmed,
-          parsed,
-          timestamp: Date.now()
-        });
       }
     });
     const cleanup = () => {
+      demuxer.reset();
       if (tcpPeers.delete(peerId)) {
         broadcastToViewers({
           type: "PEER_DISCONNECTED",
@@ -33402,11 +33691,11 @@ async function startServer() {
         const socket = new import_node_net.default.Socket();
         socket.setNoDelay(true);
         tcpBridge = socket;
-        let tcpBuffer = "";
+        const outDemuxer = new StreamSyncStreamDemuxer();
         socket.setTimeout(2200);
         socket.on("connect", () => {
           socket.setTimeout(0);
-          socket.write(`HELLO ${stationName}
+          socket.write(`${JSON.stringify({ type: "PING", ts: Date.now() })}
 `);
           ws.send(
             JSON.stringify({
@@ -33421,27 +33710,15 @@ async function startServer() {
           );
         });
         socket.on("data", (chunk) => {
-          tcpBuffer += chunk.toString("utf8");
-          const lines = tcpBuffer.split("\n");
-          tcpBuffer = lines.pop() ?? "";
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            const parsed = parseIncomingHostMessage(trimmed);
-            if (parsed.kind === "HELLO" && parsed.name) {
-              activeTargetName = parsed.name;
+          const items = outDemuxer.push(chunk);
+          for (const item of items) {
+            if (item.kind === "binary") {
+              handleBinaryFrame(ip, port, activeTargetName, item.dataType, item.payload);
+            } else {
+              handleIncomingJsonLine(socket, ip, port, activeTargetName, item.text, (newName) => {
+                activeTargetName = newName;
+              });
             }
-            ws.send(
-              JSON.stringify({
-                type: "HOST_EVENT",
-                peerIp: ip,
-                peerPort: port,
-                peerName: activeTargetName,
-                raw: trimmed,
-                parsed,
-                timestamp: Date.now()
-              })
-            );
           }
         });
         socket.on("timeout", () => {
@@ -33504,21 +33781,28 @@ async function startServer() {
       }
       const packet = parseKotlinPacket(text);
       if (!packet) return;
-      const serialized = serializeKotlinPacket(packet);
+      const apkWireLines = toStreamSyncWireJson(packet);
+      const wsSerialized = serializeKotlinPacket(packet);
       let forwarded = 0;
-      if (tcpBridge && !tcpBridge.destroyed) {
-        tcpBridge.write(serialized);
-        forwarded += 1;
-      }
-      for (const peer of tcpPeers.values()) {
-        if (!peer.socket.destroyed) {
-          peer.socket.write(serialized);
+      if (apkWireLines.length > 0) {
+        if (tcpBridge && !tcpBridge.destroyed) {
+          for (const wire of apkWireLines) {
+            tcpBridge.write(wire);
+          }
           forwarded += 1;
+        }
+        for (const peer of tcpPeers.values()) {
+          if (!peer.socket.destroyed) {
+            for (const wire of apkWireLines) {
+              peer.socket.write(wire);
+            }
+            forwarded += 1;
+          }
         }
       }
       for (const hostWs of androidHosts.values()) {
         if (hostWs.readyState === import_websocket.default.OPEN) {
-          hostWs.send(serialized);
+          hostWs.send(wsSerialized);
           forwarded += 1;
         }
       }

@@ -18,8 +18,16 @@ import {
   parseIncomingHostMessage,
   parseKotlinPacket,
   serializeKotlinPacket,
+  toStreamSyncWireJson,
   validateDeviceAddress,
 } from './src/lib/protocol';
+import {
+  STREAMSYNC_FRAME_AUDIO_PCM,
+  STREAMSYNC_FRAME_FILE,
+  STREAMSYNC_FRAME_VIDEO_JPEG,
+  StreamSyncStreamDemuxer,
+  parseStreamSyncFilePayload,
+} from './src/lib/streamSyncFraming';
 import { isWebRtcSignalMessage } from './src/lib/webrtc';
 import { buildZipArchive } from './src/lib/zipBuilder';
 
@@ -238,11 +246,31 @@ async function startServer() {
   const tcpPeers = new Map<string, TcpPeerRecord>();
   let tcpServerListening = false;
 
+  const receivedFilesDir = path.join(os.tmpdir(), 'screencast-received-files');
+  const ensureReceivedDir = () => {
+    if (!fs.existsSync(receivedFilesDir)) {
+      fs.mkdirSync(receivedFilesDir, { recursive: true });
+    }
+  };
+
   const broadcastToViewers = (payload: Record<string, unknown>) => {
     const serialized = JSON.stringify(payload);
     for (const client of viewerClients) {
       if (client.readyState === WebSocket.OPEN) {
         client.send(serialized);
+      }
+    }
+  };
+
+  // Prefixes binary frames with a 1-byte tag: 0x01 = PCM audio, 0x02 = JPEG screen frame
+  const broadcastBinaryToViewers = (tag: 1 | 2, payload: Buffer) => {
+    if (viewerClients.size === 0) return;
+    const tagged = Buffer.allocUnsafe(1 + payload.length);
+    tagged[0] = tag;
+    payload.copy(tagged, 1);
+    for (const client of viewerClients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(tagged, { binary: true });
       }
     }
   };
@@ -255,6 +283,103 @@ async function startServer() {
       name: p.name,
       connectedAt: p.connectedAt,
     }));
+
+  const handleBinaryFrame = (
+    peerIp: string,
+    peerPort: number,
+    peerName: string,
+    dataType: 1 | 2 | 3,
+    payload: Buffer
+  ) => {
+    if (dataType === STREAMSYNC_FRAME_VIDEO_JPEG) {
+      broadcastBinaryToViewers(2, payload);
+      return;
+    }
+    if (dataType === STREAMSYNC_FRAME_AUDIO_PCM) {
+      broadcastBinaryToViewers(1, payload);
+      return;
+    }
+    if (dataType === STREAMSYNC_FRAME_FILE) {
+      const parsedFile = parseStreamSyncFilePayload(payload);
+      if (!parsedFile) return;
+      try {
+        ensureReceivedDir();
+        const storedName = `${Date.now()}-${parsedFile.fileName}`;
+        fs.writeFileSync(path.join(receivedFilesDir, storedName), parsedFile.data);
+        broadcastToViewers({
+          type: 'FILE_RECEIVED',
+          peerIp,
+          peerPort,
+          peerName,
+          fileName: parsedFile.fileName,
+          storedName,
+          sizeBytes: parsedFile.data.length,
+          downloadUrl: `/api/received-files/${encodeURIComponent(storedName)}`,
+          timestamp: Date.now(),
+        });
+      } catch (err) {
+        console.warn('No se pudo guardar archivo recibido:', err);
+      }
+    }
+  };
+
+  const handleIncomingJsonLine = (
+    socket: net.Socket,
+    peerIp: string,
+    peerPort: number,
+    peerName: string,
+    line: string,
+    onNameUpdate?: (newName: string) => void
+  ) => {
+    // Auto-reply to screencast-apk 2.5s heartbeat PING with exact PONG {"type":"PONG","ts":...}
+    try {
+      const rawObj = JSON.parse(line) as Record<string, unknown>;
+      if (rawObj && rawObj.type === 'PING' && !socket.destroyed) {
+        socket.write(`${JSON.stringify({ type: 'PONG', ts: rawObj.ts ?? Date.now() })}\n`);
+        return;
+      }
+      if (rawObj && rawObj.type === 'PONG') {
+        const ts = Number(rawObj.ts ?? 0);
+        if (ts > 0) {
+          broadcastToViewers({
+            type: 'HOST_PONG',
+            peerIp,
+            peerPort,
+            peerName,
+            rttMs: Math.max(1, Date.now() - ts),
+            timestamp: Date.now(),
+          });
+        }
+        return;
+      }
+    } catch {
+      // Not JSON; fall through to text parser
+    }
+
+    const parsed = parseIncomingHostMessage(line);
+    if (parsed.kind === 'HELLO' && parsed.name && onNameUpdate) {
+      onNameUpdate(parsed.name);
+    }
+    broadcastToViewers({
+      type: 'HOST_EVENT',
+      peerIp,
+      peerPort,
+      peerName,
+      raw: line,
+      parsed,
+      timestamp: Date.now(),
+    });
+  };
+
+  app.get('/api/received-files/:name', (req, res) => {
+    const safeBase = path.basename(String(req.params.name || ''));
+    const fullPath = path.join(receivedFilesDir, safeBase);
+    if (!safeBase || !fs.existsSync(fullPath)) {
+      res.status(404).json({ error: 'Archivo no encontrado' });
+      return;
+    }
+    res.download(fullPath, safeBase);
+  });
 
   // Real TCP 45454 Host Listener so Android phones scanning the PC QR code can connect directly!
   const tcpControlServer = net.createServer((socket) => {
@@ -272,7 +397,8 @@ async function startServer() {
     };
     tcpPeers.set(peerId, peer);
 
-    socket.write(`HELLO ${stationName}\n`);
+    // Send initial StreamSync PING handshake (apk ignores non-JSON lines)
+    socket.write(`${JSON.stringify({ type: 'PING', ts: Date.now() })}\n`);
     broadcastToViewers({
       type: 'PEER_CONNECTED',
       peer: { id: peer.id, ip: peer.ip, port: peer.port, name: peer.name, connectedAt: peer.connectedAt },
@@ -280,40 +406,28 @@ async function startServer() {
       timestamp: Date.now(),
     });
 
-    let buffer = '';
+    const demuxer = new StreamSyncStreamDemuxer();
     socket.on('data', (chunk) => {
-      buffer += chunk.toString('utf8');
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-
-        const parsed = parseIncomingHostMessage(trimmed);
-        if (parsed.kind === 'HELLO' && parsed.name) {
-          peer.name = parsed.name;
-          broadcastToViewers({
-            type: 'PEER_UPDATED',
-            peer: { id: peer.id, ip: peer.ip, port: peer.port, name: peer.name, connectedAt: peer.connectedAt },
-            peers: getPublicPeers(),
-            timestamp: Date.now(),
+      const items = demuxer.push(chunk);
+      for (const item of items) {
+        if (item.kind === 'binary') {
+          handleBinaryFrame(peer.ip, peer.port, peer.name, item.dataType, item.payload);
+        } else {
+          handleIncomingJsonLine(socket, peer.ip, peer.port, peer.name, item.text, (newName) => {
+            peer.name = newName;
+            broadcastToViewers({
+              type: 'PEER_UPDATED',
+              peer: { id: peer.id, ip: peer.ip, port: peer.port, name: peer.name, connectedAt: peer.connectedAt },
+              peers: getPublicPeers(),
+              timestamp: Date.now(),
+            });
           });
         }
-
-        broadcastToViewers({
-          type: 'HOST_EVENT',
-          peerIp: peer.ip,
-          peerPort: peer.port,
-          peerName: peer.name,
-          raw: trimmed,
-          parsed,
-          timestamp: Date.now(),
-        });
       }
     });
 
     const cleanup = () => {
+      demuxer.reset();
       if (tcpPeers.delete(peerId)) {
         broadcastToViewers({
           type: 'PEER_DISCONNECTED',
@@ -664,16 +778,17 @@ async function startServer() {
           return;
         }
 
-        // Attempt direct TCP 45454 connection to Android Kotlin host
+        // Attempt direct TCP 45454 connection to Android screencast-apk host
         const socket = new net.Socket();
         socket.setNoDelay(true);
         tcpBridge = socket;
-        let tcpBuffer = '';
+        const outDemuxer = new StreamSyncStreamDemuxer();
 
         socket.setTimeout(2200);
         socket.on('connect', () => {
           socket.setTimeout(0);
-          socket.write(`HELLO ${stationName}\n`);
+          // Send native StreamSync PING handshake
+          socket.write(`${JSON.stringify({ type: 'PING', ts: Date.now() })}\n`);
           ws.send(
             JSON.stringify({
               type: 'TARGET_CONNECTED',
@@ -688,27 +803,15 @@ async function startServer() {
         });
 
         socket.on('data', (chunk) => {
-          tcpBuffer += chunk.toString('utf8');
-          const lines = tcpBuffer.split('\n');
-          tcpBuffer = lines.pop() ?? '';
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed) continue;
-            const parsed = parseIncomingHostMessage(trimmed);
-            if (parsed.kind === 'HELLO' && parsed.name) {
-              activeTargetName = parsed.name;
+          const items = outDemuxer.push(chunk);
+          for (const item of items) {
+            if (item.kind === 'binary') {
+              handleBinaryFrame(ip, port, activeTargetName, item.dataType, item.payload);
+            } else {
+              handleIncomingJsonLine(socket, ip, port, activeTargetName, item.text, (newName) => {
+                activeTargetName = newName;
+              });
             }
-            ws.send(
-              JSON.stringify({
-                type: 'HOST_EVENT',
-                peerIp: ip,
-                peerPort: port,
-                peerName: activeTargetName,
-                raw: trimmed,
-                parsed,
-                timestamp: Date.now(),
-              })
-            );
           }
         });
 
@@ -776,28 +879,35 @@ async function startServer() {
         return;
       }
 
-      // Forward ControlPacket to outgoing TCP bridge, incoming TCP peers, WS Android host, or acknowledge loopback
+      // Forward ControlPacket translated to exact screencast-apk JSON wire format
       const packet = parseKotlinPacket(text);
       if (!packet) return;
 
-      const serialized = serializeKotlinPacket(packet);
+      const apkWireLines = toStreamSyncWireJson(packet);
+      const wsSerialized = serializeKotlinPacket(packet);
       let forwarded = 0;
 
-      if (tcpBridge && !tcpBridge.destroyed) {
-        tcpBridge.write(serialized);
-        forwarded += 1;
-      }
-
-      for (const peer of tcpPeers.values()) {
-        if (!peer.socket.destroyed) {
-          peer.socket.write(serialized);
+      if (apkWireLines.length > 0) {
+        if (tcpBridge && !tcpBridge.destroyed) {
+          for (const wire of apkWireLines) {
+            tcpBridge.write(wire);
+          }
           forwarded += 1;
+        }
+
+        for (const peer of tcpPeers.values()) {
+          if (!peer.socket.destroyed) {
+            for (const wire of apkWireLines) {
+              peer.socket.write(wire);
+            }
+            forwarded += 1;
+          }
         }
       }
 
       for (const hostWs of androidHosts.values()) {
         if (hostWs.readyState === WebSocket.OPEN) {
-          hostWs.send(serialized);
+          hostWs.send(wsSerialized);
           forwarded += 1;
         }
       }

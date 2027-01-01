@@ -398,6 +398,7 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
     e.currentTarget.setPointerCapture(e.pointerId);
     isPointerDownRef.current = true;
     const { x, y } = mapPointerToNormalized(e);
+    remoteCursorRef.current = { x, y };
 
     if (y > 0.2 && y < 0.5) {
       if (x < 0.5 && y < 0.35) activeAppRef.current = 'home';
@@ -406,9 +407,21 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
       else activeAppRef.current = 'notes';
     }
 
+    if (e.button === 2) {
+      onSendPacket({
+        type: 'TOUCH',
+        action: 'RIGHT_CLICK',
+        x,
+        y,
+        pointerId: e.pointerId,
+        timestamp: Date.now(),
+      });
+      return;
+    }
+
     onSendPacket({
       type: 'TOUCH',
-      action: e.button === 2 ? 'RIGHT_CLICK' : 'DOWN',
+      action: 'TAP',
       x,
       y,
       pointerId: e.pointerId,
@@ -419,11 +432,15 @@ export const AndroidScreenViewport: React.FC<AndroidScreenViewportProps> = ({
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isPointerDownRef.current || connectionStatus !== 'connected') return;
     const { x, y } = mapPointerToNormalized(e);
+    const dx = Math.round((x - remoteCursorRef.current.x) * 1000);
+    const dy = Math.round((y - remoteCursorRef.current.y) * 1000);
     onSendPacket({
       type: 'TOUCH',
       action: 'MOVE',
       x,
       y,
+      dx,
+      dy,
       pointerId: e.pointerId,
       timestamp: Date.now(),
     });

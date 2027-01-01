@@ -59,7 +59,18 @@ export interface AndroidDevice {
   isVirtualLoopback?: boolean;
 }
 
-export type TouchAction = 'DOWN' | 'MOVE' | 'UP' | 'CANCEL' | 'RIGHT_CLICK' | 'SCROLL' | 'TAP' | 'SWIPE';
+export type TouchAction =
+  | 'DOWN'
+  | 'MOVE'
+  | 'UP'
+  | 'CANCEL'
+  | 'RIGHT_CLICK'
+  | 'SCROLL'
+  | 'TAP'
+  | 'DOUBLE_TAP'
+  | 'SWIPE';
+
+export type MediaControlAction = 'VOL_UP' | 'VOL_DOWN' | 'MUTE' | 'PLAY_PAUSE' | 'NEXT' | 'PREV';
 
 export type RemoteNavAction =
   | 'BACK'
@@ -103,6 +114,11 @@ export type ControlPacket =
   | {
       type: 'DPAD';
       action: DPadAction;
+      timestamp: number;
+    }
+  | {
+      type: 'MEDIA';
+      action: MediaControlAction;
       timestamp: number;
     }
   | {
@@ -404,6 +420,93 @@ export function parseQrPairingPayload(raw: string): ParsedQrPairing | null {
 }
 
 /**
+ * Translates an internal ControlPacket into the exact newline-delimited JSON
+ * command(s) expected by the official Android screencast-apk `RemoteCommand.fromJson()`.
+ * Reference: https://github.com/perpetualdarknessinthenight-png/screencast-apk
+ */
+export function toStreamSyncWireJson(packet: ControlPacket): string[] {
+  switch (packet.type) {
+    case 'TOUCH': {
+      const nx = clampNormalized(packet.x);
+      const ny = clampNormalized(packet.y);
+      if (packet.action === 'MOVE') {
+        return [
+          JSON.stringify({
+            type: 'TOUCH_MOVE',
+            dx: packet.dx ?? 0,
+            dy: packet.dy ?? 0,
+            nx,
+            ny,
+          }) + '\n',
+        ];
+      }
+      if (packet.action === 'TAP') {
+        return [JSON.stringify({ type: 'TAP', nx, ny }) + '\n'];
+      }
+      if (packet.action === 'DOUBLE_TAP') {
+        return [JSON.stringify({ type: 'DOUBLE_TAP', nx, ny }) + '\n'];
+      }
+      if (packet.action === 'RIGHT_CLICK') {
+        return [JSON.stringify({ type: 'RIGHT_CLICK', nx, ny }) + '\n'];
+      }
+      if (packet.action === 'SCROLL') {
+        const clampedDy = Math.max(-500, Math.min(500, Math.round(packet.dy ?? 0)));
+        return [JSON.stringify({ type: 'SCROLL', dy: clampedDy }) + '\n'];
+      }
+      // DOWN / UP are handled by the UI/viewport emitting a single TAP on click
+      // (prevents duplicate taps on Android).
+      return [];
+    }
+    case 'NAV': {
+      if (packet.action === 'VOL_UP' || packet.action === 'VOL_DOWN') {
+        return [JSON.stringify({ type: 'MEDIA', action: packet.action }) + '\n'];
+      }
+      if (packet.action === 'RECENTS' || packet.action === 'MENU') {
+        return [JSON.stringify({ type: 'NAV', action: 'MENU' }) + '\n'];
+      }
+      if (packet.action === 'BACK' || packet.action === 'HOME') {
+        return [JSON.stringify({ type: 'NAV', action: packet.action }) + '\n'];
+      }
+      return [JSON.stringify({ type: 'NAV', action: packet.action }) + '\n'];
+    }
+    case 'DPAD': {
+      if (packet.action === 'PLAY_PAUSE') {
+        return [JSON.stringify({ type: 'MEDIA', action: 'PLAY_PAUSE' }) + '\n'];
+      }
+      const mappedAction =
+        packet.action === 'CENTER' ? 'DPAD_OK' : `DPAD_${packet.action}`;
+      return [JSON.stringify({ type: 'NAV', action: mappedAction }) + '\n'];
+    }
+    case 'MEDIA': {
+      return [JSON.stringify({ type: 'MEDIA', action: packet.action }) + '\n'];
+    }
+    case 'KEY': {
+      const upper = packet.key.toUpperCase();
+      const key =
+        upper === 'ESPACIO'
+          ? 'SPACE'
+          : upper === 'BORRAR'
+            ? 'BACKSPACE'
+            : upper;
+      return [JSON.stringify({ type: 'KEY', key: key.slice(0, 32) }) + '\n'];
+    }
+    case 'TEXT': {
+      return [JSON.stringify({ type: 'TEXT', text: packet.text.slice(0, 500) }) + '\n'];
+    }
+    case 'CLIPBOARD': {
+      // APK handles TEXT injection directly on focused inputs
+      return [JSON.stringify({ type: 'TEXT', text: packet.content.slice(0, 500) }) + '\n'];
+    }
+    case 'PING': {
+      return [JSON.stringify({ type: 'PING', ts: packet.sentAt || Date.now() }) + '\n'];
+    }
+    case 'QUALITY':
+    default:
+      return [];
+  }
+}
+
+/**
  * Parses incoming TCP 45454 lines from the Android StreamSync app (both JSON & plain text).
  */
 export function parseIncomingHostMessage(raw: string): ParsedHostMessage {
@@ -412,7 +515,72 @@ export function parseIncomingHostMessage(raw: string): ParsedHostMessage {
     return { kind: 'TEXT_CMD', summary: '' };
   }
 
-  // Check JSON packet first
+  // Check JSON packet first (including native screencast-apk wire types)
+  try {
+    const obj = JSON.parse(trimmed) as Record<string, unknown>;
+    if (obj && typeof obj === 'object' && typeof obj.type === 'string') {
+      const type = obj.type;
+      const now = Date.now();
+      if (type === 'TOUCH_MOVE') {
+        const nx = clampNormalized(Number(obj.nx ?? 0.5));
+        const ny = clampNormalized(Number(obj.ny ?? 0.5));
+        return {
+          kind: 'PACKET',
+          summary: `MOVE (${nx.toFixed(2)}, ${ny.toFixed(2)})`,
+          packet: {
+            type: 'TOUCH',
+            action: 'MOVE',
+            x: nx,
+            y: ny,
+            dx: Number(obj.dx ?? 0),
+            dy: Number(obj.dy ?? 0),
+            timestamp: now,
+          },
+        };
+      }
+      if (type === 'TAP' || type === 'DOUBLE_TAP' || type === 'RIGHT_CLICK') {
+        const nx = clampNormalized(Number(obj.nx ?? 0.5));
+        const ny = clampNormalized(Number(obj.ny ?? 0.5));
+        return {
+          kind: 'PACKET',
+          summary: `${type} (${nx.toFixed(2)}, ${ny.toFixed(2)})`,
+          packet: {
+            type: 'TOUCH',
+            action: type,
+            x: nx,
+            y: ny,
+            timestamp: now,
+          },
+        };
+      }
+      if (type === 'SCROLL') {
+        const dy = Number(obj.dy ?? 0);
+        return {
+          kind: 'PACKET',
+          summary: dy >= 0 ? `SCROLL ↓ ${Math.round(dy)}` : `SCROLL ↑ ${Math.round(-dy)}`,
+          packet: { type: 'TOUCH', action: 'SCROLL', x: 0.5, y: 0.5, dx: 0, dy, timestamp: now },
+        };
+      }
+      if (type === 'MEDIA') {
+        const action = String(obj.action ?? 'PLAY_PAUSE').toUpperCase() as MediaControlAction;
+        return {
+          kind: 'PACKET',
+          summary: `MEDIA ${action}`,
+          packet: { type: 'MEDIA', action, timestamp: now },
+        };
+      }
+      if (type === 'PING' || type === 'PONG') {
+        return {
+          kind: 'PACKET',
+          summary: type,
+          packet: { type: 'PING', seq: 0, sentAt: Number(obj.ts ?? now) },
+        };
+      }
+    }
+  } catch {
+    // Not JSON; fall through to text parsing
+  }
+
   const packet = parseKotlinPacket(trimmed);
   if (packet) {
     if (packet.type === 'NAV') {

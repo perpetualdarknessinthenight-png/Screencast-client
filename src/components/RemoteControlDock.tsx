@@ -80,6 +80,8 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
       action: 'MOVE',
       x: next.x,
       y: next.y,
+      dx,
+      dy,
       timestamp: Date.now(),
     });
   };
@@ -262,8 +264,13 @@ export const RemoteControlDock: React.FC<RemoteControlDockProps> = ({
             <button
               type="button"
               onClick={() => {
-                onSendPacket({ type: 'TOUCH', action: 'DOWN', x: cursor.x, y: cursor.y, timestamp: Date.now() });
-                onSendPacket({ type: 'TOUCH', action: 'UP', x: cursor.x, y: cursor.y, timestamp: Date.now() + 25 });
+                onSendPacket({
+                  type: 'TOUCH',
+                  action: 'TAP',
+                  x: cursor.x,
+                  y: cursor.y,
+                  timestamp: Date.now(),
+                });
               }}
               className="py-2.5 px-3 rounded-xl bg-[#0B1224] hover:bg-[#111C38] border border-cyan-500/25 hover:border-cyan-400/50 text-xs font-medium text-cyan-300 transition-colors cursor-pointer"
             >

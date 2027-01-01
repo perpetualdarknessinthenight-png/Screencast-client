@@ -191,6 +191,10 @@ export function useScreencastBridge() {
   activeDeviceIdRef.current = activeDeviceId;
   const adbStateRef = useRef(adbState);
   adbStateRef.current = adbState;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const nextAudioTimeRef = useRef(0);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
@@ -329,9 +333,51 @@ export function useScreencastBridge() {
       ws.onmessage = (event) => {
         if (disposed) return;
         if (event.data instanceof Blob) {
-          const prevUrl = externalFrameUrlRef.current;
-          externalFrameUrlRef.current = URL.createObjectURL(event.data);
-          if (prevUrl) URL.revokeObjectURL(prevUrl);
+          void event.data.arrayBuffer().then((buf) => {
+            if (disposed || buf.byteLength < 2) return;
+            const bytes = new Uint8Array(buf);
+            // Tagged binary frame from server.ts: 0x02 = JPEG video frame, 0x01 = PCM16 44.1kHz mono audio
+            if (bytes[0] === 2) {
+              const jpegBlob = new Blob([bytes.subarray(1)], { type: 'image/jpeg' });
+              const prevUrl = externalFrameUrlRef.current;
+              externalFrameUrlRef.current = URL.createObjectURL(jpegBlob);
+              if (prevUrl) URL.revokeObjectURL(prevUrl);
+              return;
+            }
+            if (bytes[0] === 1) {
+              if (!settingsRef.current.audio.enabled) return;
+              const pcmBytes = bytes.subarray(1);
+              const sampleCount = Math.floor(pcmBytes.byteLength / 2);
+              if (sampleCount <= 0) return;
+              try {
+                if (!audioCtxRef.current) {
+                  audioCtxRef.current = new AudioContext({ sampleRate: 44100 });
+                }
+                const ctx = audioCtxRef.current;
+                if (ctx.state === 'suspended') void ctx.resume();
+                const view = new DataView(pcmBytes.buffer, pcmBytes.byteOffset, sampleCount * 2);
+                const audioBuf = ctx.createBuffer(1, sampleCount, 44100);
+                const channel = audioBuf.getChannelData(0);
+                const gain = Math.max(0, Math.min(1, settingsRef.current.audio.volume / 100));
+                for (let i = 0; i < sampleCount; i++) {
+                  channel[i] = (view.getInt16(i * 2, true) / 32768) * gain;
+                }
+                const src = ctx.createBufferSource();
+                src.buffer = audioBuf;
+                src.connect(ctx.destination);
+                const startAt = Math.max(ctx.currentTime + 0.01, nextAudioTimeRef.current);
+                src.start(startAt);
+                nextAudioTimeRef.current = startAt + audioBuf.duration;
+              } catch {
+                // ignore audio decode hiccups
+              }
+              return;
+            }
+            // Fallback for untagged JPEG frame (e.g., direct Android WS host)
+            const prevUrl = externalFrameUrlRef.current;
+            externalFrameUrlRef.current = URL.createObjectURL(event.data as Blob);
+            if (prevUrl) URL.revokeObjectURL(prevUrl);
+          });
           return;
         }
 
@@ -429,6 +475,21 @@ export function useScreencastBridge() {
           return;
         }
 
+        if (msg.type === 'HOST_PONG') {
+          const rtt = Number(msg.rttMs ?? 0);
+          if (rtt > 0) {
+            rttWindowRef.current = [...rttWindowRef.current.slice(-29), rtt];
+          }
+          return;
+        }
+
+        if (msg.type === 'FILE_RECEIVED') {
+          const fileName = String(msg.fileName || 'archivo');
+          const sizeKb = Math.max(1, Math.round(Number(msg.sizeBytes || 0) / 1024));
+          appendLog('RX', 'FILE', `Archivo recibido desde Android: ${fileName} (${sizeKb} KB)`);
+          return;
+        }
+
         if (msg.type === 'HOST_EVENT') {
           const rawLine = String(msg.raw || '');
           const peerIp = String(msg.peerIp || '');
@@ -446,7 +507,11 @@ export function useScreencastBridge() {
           }
 
           if (parsed.packet) {
-            if (parsed.packet.type === 'NAV' || parsed.packet.type === 'DPAD') {
+            if (
+              parsed.packet.type === 'NAV' ||
+              parsed.packet.type === 'DPAD' ||
+              parsed.packet.type === 'MEDIA'
+            ) {
               lastNavActionRef.current = {
                 label: `Móvil: ${parsed.packet.action}`,
                 at: Date.now(),
@@ -701,7 +766,11 @@ export function useScreencastBridge() {
         }
       } else if (packet.type === 'TEXT') {
         lastRemoteTextRef.current = packet.text;
-      } else if (packet.type === 'NAV' || packet.type === 'DPAD') {
+      } else if (
+        packet.type === 'NAV' ||
+        packet.type === 'DPAD' ||
+        packet.type === 'MEDIA'
+      ) {
         lastNavActionRef.current = { label: `${packet.type}: ${packet.action}`, at: Date.now() };
       }
 

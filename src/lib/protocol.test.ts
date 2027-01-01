@@ -10,6 +10,7 @@ import {
   parseKotlinPacket,
   parseQrPairingPayload,
   serializeKotlinPacket,
+  toStreamSyncWireJson,
   validateDeviceAddress,
 } from './protocol';
 
@@ -109,4 +110,52 @@ test('parseIncomingHostMessage handles StreamSync JSON and plain-text lines', ()
   const hello = parseIncomingHostMessage('HELLO StreamSync-25100RA69G');
   assert.equal(hello.kind, 'HELLO');
   assert.equal(hello.name, 'StreamSync-25100RA69G');
+
+  const apkMove = parseIncomingHostMessage('{"type":"TOUCH_MOVE","dx":4,"dy":-2,"nx":0.25,"ny":0.75}');
+  assert.equal(apkMove.kind, 'PACKET');
+  assert.equal(apkMove.packet?.type, 'TOUCH');
+  assert.equal(apkMove.summary, 'MOVE (0.25, 0.75)');
+});
+
+test('toStreamSyncWireJson translates ControlPackets to exact screencast-apk JSON format', () => {
+  assert.deepEqual(
+    toStreamSyncWireJson({ type: 'TOUCH', action: 'MOVE', x: 0.3, y: 0.7, dx: 12, dy: -5, timestamp: 1 }).map((s) =>
+      JSON.parse(s)
+    ),
+    [{ type: 'TOUCH_MOVE', dx: 12, dy: -5, nx: 0.3, ny: 0.7 }]
+  );
+  assert.deepEqual(
+    toStreamSyncWireJson({ type: 'TOUCH', action: 'TAP', x: 0.4, y: 0.6, timestamp: 1 }).map((s) => JSON.parse(s)),
+    [{ type: 'TAP', nx: 0.4, ny: 0.6 }]
+  );
+  assert.deepEqual(
+    toStreamSyncWireJson({ type: 'TOUCH', action: 'DOWN', x: 0.4, y: 0.6, timestamp: 1 }),
+    []
+  );
+  assert.deepEqual(
+    toStreamSyncWireJson({ type: 'TOUCH', action: 'SCROLL', x: 0.5, y: 0.5, dy: 900, timestamp: 1 }).map((s) =>
+      JSON.parse(s)
+    ),
+    [{ type: 'SCROLL', dy: 500 }]
+  );
+  assert.deepEqual(
+    toStreamSyncWireJson({ type: 'DPAD', action: 'CENTER', timestamp: 1 }).map((s) => JSON.parse(s)),
+    [{ type: 'NAV', action: 'DPAD_OK' }]
+  );
+  assert.deepEqual(
+    toStreamSyncWireJson({ type: 'DPAD', action: 'DOWN', timestamp: 1 }).map((s) => JSON.parse(s)),
+    [{ type: 'NAV', action: 'DPAD_DOWN' }]
+  );
+  assert.deepEqual(
+    toStreamSyncWireJson({ type: 'NAV', action: 'VOL_UP', timestamp: 1 }).map((s) => JSON.parse(s)),
+    [{ type: 'MEDIA', action: 'VOL_UP' }]
+  );
+  assert.deepEqual(
+    toStreamSyncWireJson({ type: 'KEY', key: 'ESPACIO', timestamp: 1 }).map((s) => JSON.parse(s)),
+    [{ type: 'KEY', key: 'SPACE' }]
+  );
+  assert.deepEqual(
+    toStreamSyncWireJson({ type: 'PING', seq: 2, sentAt: 9999 }).map((s) => JSON.parse(s)),
+    [{ type: 'PING', ts: 9999 }]
+  );
 });
